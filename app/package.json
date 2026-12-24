@@ -135,7 +135,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
-    "firebase-tools": "^15.39.0",
+    "firebase-tools": "^16.0.1",
     "globals": "^17.15.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.75.0",
