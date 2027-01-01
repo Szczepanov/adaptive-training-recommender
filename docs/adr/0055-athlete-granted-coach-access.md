@@ -4,7 +4,7 @@
 * **Date:** 2027-01-01
 * **Deciders:** Repository owner
 * **Amends (in part):** [ADR-0002](./0002-user-scoped-firestore-isolation.md): one named exception to owner-only
-  access. [ADR-0019](./0019-externally-planned-mode.md): a missed session may move without a per-move
+  access. [ADR-0019](./0019-externally-authored-plans-and-session-adjudication.md): a missed session may move without a per-move
   confirmation, only on a plan where automatic shift is switched on.
 * **Related:** [ADR-0052](./0052-user-ledger-and-external-ai-planning-authority.md),
   [ADR-0053](./0053-firestore-rules-scope.md)
