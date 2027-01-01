@@ -76,3 +76,51 @@ describe('PerformanceSections strength e1RM picker (ADR-0041/PG4.1)', () => {
     expect(html).toContain('Romanian Deadlift e1RM (kg)');
   });
 });
+
+describe('PerformanceSections e1RM provenance (ADR-0021 D-1RMSRC)', () => {
+  function renderWithSource(source?: 'manual' | 'derived' | 'coach' | 'garmin'): string {
+    const preferences: UserPreferences = {
+      ...buildPreferences('km'),
+      performanceProfile: {
+        strength: { estimated1RmKg: { conventional_deadlift: 200 } },
+        ...(source ? { estimated1RmSources: { conventional_deadlift: { source } } } : {}),
+      },
+    };
+    return renderToStaticMarkup(
+      <PerformanceSections
+        preferences={preferences}
+        updateCapability={() => undefined}
+        updatePerformanceProfile={() => undefined}
+        updateEstimated1Rm={() => undefined}
+      />,
+    );
+  }
+
+  it.each([
+    ['manual', 'Entered by you. Once saved, session estimates will not replace it. Clear it to use estimates.'],
+    ['derived', 'Estimated from logged sets.'],
+    ['coach', 'Set by your coach. Session estimates will not replace it.'],
+    ['garmin', 'Imported from Garmin.'],
+  ] as const)('describes a %s value without a keep button', (source, text) => {
+    const html = renderWithSource(source);
+
+    expect(html).toContain(text);
+    expect(html).toContain('aria-describedby="e1rm-conventional_deadlift-source"');
+    expect(html).toContain('id="e1rm-conventional_deadlift-source"');
+    expect(html).not.toContain('Keep this value');
+  });
+
+  it('offers to keep a value with no recorded source', () => {
+    const html = renderWithSource();
+
+    expect(html).toContain('Source not recorded. The next logged session can replace it.');
+    expect(html).toMatch(/<button type="button"[^>]*aria-label="Keep this value for Conventional Deadlift e1RM"/);
+  });
+
+  it('shows no provenance line for an empty input', () => {
+    const html = render('km');
+
+    expect(html).not.toContain('aria-describedby="e1rm-');
+    expect(html).not.toContain('Source not recorded');
+  });
+});

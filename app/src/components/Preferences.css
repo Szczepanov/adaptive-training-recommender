@@ -114,6 +114,7 @@
 }
 
 .target-action {
+  min-height: 44px;
   margin-top: 0.5rem;
   padding: 0.35rem 0.6rem;
   border: 1px solid rgba(134, 239, 172, 0.5);
