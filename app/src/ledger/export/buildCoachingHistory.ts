@@ -1,5 +1,6 @@
 /** Layer 5: bounded coaching records and recorded placement history. */
 import { hasRecordedPrevious, placementAsOf, placementBeforeHistory, type PlacementAssignment } from '../placementHistory.ts';
+import { buildPlannedSessions } from './buildPlannedSessions.ts';
 import { byDateThenId, collect, sourceState, type BuildContext } from './buildContext.ts';
 import type { ChoiceOverrideInput, LedgerExportRecords, PlacementInput, PlanSessionContentInput } from './inputs.ts';
 import { fact, notYetSupported, record, worstState } from './ledgerValue.ts';
@@ -291,6 +292,10 @@ function buildPlanRevisions(
     // An exported placement keeps its revision header, including a future one on an older revision.
     const referenced = new Set((flat ?? []).filter(row => inBounds(row.date, placementBounds(context)))
         .map(row => `${row.planId}@${row.revision}`));
+    const schedule = { from: context.asOfDate, to: addDaysToLocalDateString(context.asOfDate, PLACEMENT_FORWARD_DAYS[context.purpose]) };
+    for (const row of records.plannedSessions ?? []) {
+        if (inBounds(row.date, schedule)) referenced.add(`${row.planId}@${row.revision}`);
+    }
     for (const link of records.plannedToPerformed ?? []) {
         if (inBounds(link.date, bounds)) referenced.add(`${link.planId}@${link.revision}`);
     }
@@ -384,5 +389,6 @@ export function buildCoachingHistory(records: LedgerExportRecords, context: Buil
         placements: buildPlacements(flat, records, placementContext),
         overrides: buildOverrides(flat, records, placementContext),
         plannedToPerformed: buildPlannedToPerformed(records, context),
+        plannedSessions: buildPlannedSessions(records, context),
     };
 }

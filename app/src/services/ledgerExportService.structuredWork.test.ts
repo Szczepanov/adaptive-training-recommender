@@ -24,7 +24,9 @@ vi.mock('./trainingSettingsService', () => ({ trainingSettingsService: { peekTra
 vi.mock('../nutrition/nutritionService', () => ({ nutritionService: { getNutritionDaysState: reads.nutrition = vi.fn() } }));
 vi.mock('../sessions/sessionDefinitionResolver', () => ({ resolveSessionDefinition: reads.definition }));
 vi.mock('../training-occurrence/repository', () => ({ performedTrainingOccurrenceRepository: { queryActiveInDateWindow: reads.performed } }));
-vi.mock('./externalPlanService', () => ({ externalPlanService: {
+vi.mock('./externalPlanService', async () => ({
+    computeContentHash: (await import('../engine/externalPlanHash')).computeContentHash,
+    externalPlanService: {
     listPlanIds: reads.plans, getHeaderState: reads.header, getActivationState: reads.activations,
     getRevisionState: reads.revision, getPlacementState: reads.placement, getPlacementHistoryState: reads.history,
 } }));
@@ -54,14 +56,14 @@ describe('LedgerExportService structured work (Phase 2b)', () => {
                     alternatives: [{ id: 'alt', title: 'Press', exerciseRef: { kind: 'catalog', exerciseId: 'p' }, dose: { kind: 'repetition', sets: 9, reps: 5 } }] },
             ] },
         ] };
-        const entry = (isWarmup: boolean, extra: Record<string, unknown> = {}) => ({ stepId: 'squat',
+        const entry = (isWarmup: boolean, extra: Record<string, unknown> = {}) => ({ stepId: 'squat', id: 'e-1', completedAt: '2026-11-19T10:00:00Z',
             exerciseRef: { kind: 'catalog', exerciseId: 'squat' }, payload: { kind: 'repetition', setIndex: 0, reps: 5, isWarmup }, ...extra });
         function strengthDay(refs: Record<string, unknown>[] = [{ kind: 'structured_execution', executionId: 'exec-1' },
             { kind: 'provider_activity', provider: 'garmin', activityId: 'a-1' }]) {
             reads.performed.mockResolvedValue([{ performedOccurrenceId: 'pto-1', status: 'active', localDate: '2026-11-19', modality: 'Strength', sourceRefs: refs }]);
             reads.executions.mockResolvedValue({ invalidRecords: 0, executions: [{
                 execution: { executionId: 'exec-1', sessionSource: source, prescriptionHash: 'rx-1', date: '2026-11-19' },
-                entries: [entry(true), entry(false), entry(false), entry(false, { deletedAt: '2026-11-19T10:00:00Z' }), { payload: { kind: 'choice' } }],
+                entries: [entry(true), entry(false), entry(false), entry(false, { deletedAt: '2026-11-19T10:00:00Z' }), { id: 'c-1', completedAt: '2026-11-19T10:00:00Z', payload: { kind: 'choice', choiceId: 'x', optionId: 'y' } }],
             }] });
         }
         const fieldsOf = async () => (await new LedgerExportService().build('owner', request)).facts.performedTraining.items[0].fields;
@@ -103,6 +105,24 @@ describe('LedgerExportService structured work (Phase 2b)', () => {
             const providerOnly = await fieldsOf();
             for (const key of ['plannedSets', 'workSets', 'warmupSets'] as const) expect(providerOnly[key]).toMatchObject({ value: null, state: 'not_applicable' });
             expect(providerOnly.linkedResponseIds).toMatchObject({ value: null, state: 'not_applicable' });
+        });
+
+        it('withholds only the occurrence whose stored sets are partly invalid', async () => {
+            strengthDay();
+            reads.performed.mockResolvedValue(['exec-1', 'exec-2'].map(executionId => ({ performedOccurrenceId: `pto-${executionId}`,
+                status: 'active', localDate: '2026-11-19', modality: 'Strength', sourceRefs: [{ kind: 'structured_execution', executionId }] })));
+            const execution = (executionId: string) => ({ executionId, sessionSource: source, prescriptionHash: 'rx-1', date: '2026-11-19', state: 'completed' });
+            reads.executions.mockResolvedValue({ invalidRecords: 1, executions: [
+                { execution: execution('exec-1'), entries: [entry(false)] },
+                { execution: execution('exec-2'), entries: [entry(false)], invalidEntries: 1 },
+            ] });
+            reads.definition.mockResolvedValue(available(definition));
+            const { items } = (await new LedgerExportService().build('owner', request)).facts.performedTraining;
+            const fields = (id: string) => items.find(row => row.id === id)!.fields;
+            expect(fields('pto-exec-1').workSets.value).toBe(1);
+            expect(fields('pto-exec-1').exerciseSets.value).not.toBeNull();
+            expect(fields('pto-exec-2').workSets).toMatchObject({ value: null, state: 'unavailable' });
+            expect(fields('pto-exec-2').exerciseSets).toMatchObject({ value: null, state: 'unavailable' });
         });
 
         it('gives no planned denominator across several structured runs, but sums their performed sets', async () => {

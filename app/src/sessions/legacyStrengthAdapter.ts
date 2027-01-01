@@ -4,6 +4,8 @@ import type { SessionExecution, SessionEntry, ExerciseRef } from './models';
 export interface NormalizedExecutionRecord {
     execution: SessionExecution;
     entries: SessionEntry[];
+    /** Stored entries that failed validation and are missing from `entries`; absent when none. */
+    invalidEntries?: number;
 }
 
 /**

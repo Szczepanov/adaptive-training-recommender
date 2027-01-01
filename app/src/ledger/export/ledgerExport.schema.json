@@ -59,8 +59,8 @@
     },
     "sources": {
       "type": "array",
-      "minItems": 22,
-      "maxItems": 22,
+      "minItems": 23,
+      "maxItems": 23,
       "items": {
         "$ref": "#/$defs/sourceState"
       }
@@ -77,7 +77,8 @@
         "bodyComposition",
         "nutrition",
         "activities",
-        "events"
+        "events",
+        "strengthMaxes"
       ],
       "properties": {
         "recovery": {
@@ -106,6 +107,9 @@
         },
         "events": {
           "$ref": "#/$defs/facts_events"
+        },
+        "strengthMaxes": {
+          "$ref": "#/$defs/facts_strengthMaxes"
         }
       }
     },
@@ -186,7 +190,8 @@
         "planRevisions",
         "placements",
         "overrides",
-        "plannedToPerformed"
+        "plannedToPerformed",
+        "plannedSessions"
       ],
       "properties": {
         "planRevisions": {
@@ -200,6 +205,9 @@
         },
         "plannedToPerformed": {
           "$ref": "#/$defs/coachingHistory_plannedToPerformed"
+        },
+        "plannedSessions": {
+          "$ref": "#/$defs/coachingHistory_plannedSessions"
         }
       }
     },
@@ -304,6 +312,7 @@
             "constraints",
             "external_plan_revisions",
             "external_plan_placements",
+            "external_plan_schedule",
             "planned_to_performed"
           ]
         },
@@ -686,7 +695,8 @@
         "plannedSets",
         "workSets",
         "warmupSets",
-        "linkedResponseIds"
+        "linkedResponseIds",
+        "exerciseSets"
       ],
       "properties": {
         "status": {
@@ -720,6 +730,9 @@
           "$ref": "#/$defs/ledgerValue"
         },
         "linkedResponseIds": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "exerciseSets": {
           "$ref": "#/$defs/ledgerValue"
         }
       }
@@ -1263,6 +1276,78 @@
               },
               "fields": {
                 "$ref": "#/$defs/facts_events_fields"
+              }
+            }
+          }
+        },
+        "droppedUndated": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "facts_strengthMaxes_fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exerciseId",
+        "valueKg",
+        "origin",
+        "recordedAt"
+      ],
+      "properties": {
+        "exerciseId": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "valueKg": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "origin": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/ledgerValue"
+        }
+      }
+    },
+    "facts_strengthMaxes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "source",
+        "items",
+        "droppedUndated"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "source": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "observedOn",
+              "fields"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "observedOn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fields": {
+                "$ref": "#/$defs/facts_strengthMaxes_fields"
               }
             }
           }
@@ -2508,6 +2593,126 @@
               },
               "fields": {
                 "$ref": "#/$defs/coachingHistory_plannedToPerformed_fields"
+              }
+            }
+          }
+        },
+        "droppedUndated": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "coachingHistory_plannedSessions_fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "planId",
+        "revision",
+        "sessionId",
+        "date",
+        "status",
+        "changedByAthlete",
+        "title",
+        "priority",
+        "modality",
+        "intensity",
+        "durationMin",
+        "durationMax",
+        "summary",
+        "prescription",
+        "fallback"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "planId": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "revision": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "date": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "status": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "changedByAthlete": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "title": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "priority": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "modality": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "intensity": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "durationMin": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "durationMax": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "summary": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "prescription": {
+          "$ref": "#/$defs/ledgerValue"
+        },
+        "fallback": {
+          "$ref": "#/$defs/ledgerValue"
+        }
+      }
+    },
+    "coachingHistory_plannedSessions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "source",
+        "items",
+        "droppedUndated"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "source": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "observedOn",
+              "fields"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "observedOn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fields": {
+                "$ref": "#/$defs/coachingHistory_plannedSessions_fields"
               }
             }
           }

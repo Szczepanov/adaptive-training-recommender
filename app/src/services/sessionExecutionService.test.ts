@@ -217,6 +217,7 @@ describe('SessionExecutionService', () => {
 
             expect(result.executions).toHaveLength(1);
             expect(result.executions[0].entries).toHaveLength(1);
+            expect(result.executions[0].invalidEntries).toBe(1);
             expect(result.invalidRecords).toBe(1);
         });
 

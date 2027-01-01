@@ -131,8 +131,9 @@ export const CHECKIN_FIELDS = [
 ] as const;
 export const PERFORMED_TRAINING_FIELDS = [
     'status', 'modality', 'startedAt', 'endedAt', 'durationMin', 'structuredEntries', 'executedDefinitions',
-    'plannedSets', 'workSets', 'warmupSets', 'linkedResponseIds',
+    'plannedSets', 'workSets', 'warmupSets', 'linkedResponseIds', 'exerciseSets',
 ] as const;
+export const STRENGTH_MAX_FIELDS = ['exerciseId', 'valueKg', 'origin', 'recordedAt'] as const;
 export const SESSION_RESPONSE_FIELDS = [
     'window', 'sourceSession', 'occurrenceId', 'sessionRpe', 'completedFraction', 'unexpectedFatigue',
     'techniqueNote', 'note',
@@ -182,6 +183,8 @@ export const PLAN_REVISION_FIELDS = [
 ] as const;
 export const PLACEMENT_FIELDS = ['planId', 'revision', 'sessionId', 'status', 'date', 'statusHistory',
     'title', 'priority', 'summary', 'stepNotes', 'fallback', 'outcome'] as const;
+export const PLANNED_SESSION_FIELDS = ['kind', 'planId', 'revision', 'sessionId', 'date', 'status', 'changedByAthlete',
+    'title', 'priority', 'modality', 'intensity', 'durationMin', 'durationMax', 'summary', 'prescription', 'fallback'] as const;
 export const OVERRIDE_FIELDS = ['planId', 'sessionId', 'kind', 'date', 'reason', 'step', 'replacement', 'executionState', 'correctedLater'] as const;
 export const PLANNED_TO_PERFORMED_FIELDS = ['planId', 'revision', 'sessionId', 'date', 'performedOccurrenceRef'] as const;
 
@@ -198,6 +201,8 @@ export interface LedgerFacts {
     nutrition: LedgerCollection<Rec<typeof NUTRITION_FIELDS>>;
     activities: ActivityCollection<Rec<typeof ACTIVITY_FIELDS>>;
     events: LedgerCollection<Rec<typeof OUTCOME_FIELDS>>;
+    /** Stored 1RM values: undated context, never windowed. */
+    strengthMaxes: LedgerCollection<Rec<typeof STRENGTH_MAX_FIELDS>>;
 }
 
 export interface LedgerUserContext {
@@ -220,6 +225,8 @@ export interface LedgerCoachingHistory {
     placements: LedgerCollection<Rec<typeof PLACEMENT_FIELDS>>;
     overrides: LedgerCollection<Rec<typeof OVERRIDE_FIELDS>>;
     plannedToPerformed: LedgerCollection<Rec<typeof PLANNED_TO_PERFORMED_FIELDS>>;
+    /** What the governing plan schedules from the as-of date on, untouched sessions included. */
+    plannedSessions: LedgerCollection<Rec<typeof PLANNED_SESSION_FIELDS>>;
 }
 
 /** Opt-in, opaque until Phase 3 deletes it; each entry names the POLICY_VERSION that produced it. */
@@ -273,6 +280,7 @@ export const LEDGER_EXPORT_FIELDS: readonly string[] = [
     ...collectionPaths('facts.nutrition', NUTRITION_FIELDS),
     ...collectionPaths('facts.activities', ACTIVITY_FIELDS),
     ...collectionPaths('facts.events', OUTCOME_FIELDS),
+    ...collectionPaths('facts.strengthMaxes', STRENGTH_MAX_FIELDS),
     'derived[].value',
     'flags[].state',
     ...contextPaths('userContext.injuries', INJURY_FIELDS, true),
@@ -291,6 +299,7 @@ export const LEDGER_EXPORT_FIELDS: readonly string[] = [
     ...collectionPaths('coachingHistory.placements', PLACEMENT_FIELDS),
     ...collectionPaths('coachingHistory.overrides', OVERRIDE_FIELDS),
     ...collectionPaths('coachingHistory.plannedToPerformed', PLANNED_TO_PERFORMED_FIELDS),
+    ...collectionPaths('coachingHistory.plannedSessions', PLANNED_SESSION_FIELDS),
 ];
 
 /** Field keys per record-bearing path; the JSON Schema `required` lists must equal these. */
@@ -304,6 +313,7 @@ export const LEDGER_RECORD_FIELD_KEYS: Readonly<Record<string, readonly string[]
     'facts.nutrition': NUTRITION_FIELDS,
     'facts.activities': ACTIVITY_FIELDS,
     'facts.events': OUTCOME_FIELDS,
+    'facts.strengthMaxes': STRENGTH_MAX_FIELDS,
     'userContext.injuries': INJURY_FIELDS,
     'userContext.equipment': EQUIPMENT_FIELDS,
     'userContext.environment': ENVIRONMENT_FIELDS,
@@ -319,4 +329,5 @@ export const LEDGER_RECORD_FIELD_KEYS: Readonly<Record<string, readonly string[]
     'coachingHistory.placements': PLACEMENT_FIELDS,
     'coachingHistory.overrides': OVERRIDE_FIELDS,
     'coachingHistory.plannedToPerformed': PLANNED_TO_PERFORMED_FIELDS,
+    'coachingHistory.plannedSessions': PLANNED_SESSION_FIELDS,
 };

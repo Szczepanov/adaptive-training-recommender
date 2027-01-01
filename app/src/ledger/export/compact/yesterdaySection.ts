@@ -77,7 +77,10 @@ function occurrenceLine(ledger: LedgerExport, row: Occurrence, consumed: Set<str
         definitions(executedDefinitions) ?? `executedDefinition: ${absent(executedDefinitions)}`,
         plannedTitle(ledger, row.id, consumed),
     ];
-    return [parts.join(' · '), ...(present(workSets) ? ['detail: copy the session report from History'] : [])];
+    const detail = present(row.fields.exerciseSets)
+        ? 'detail: exercise sets under Facts; rest times are in the History session report'
+        : 'detail: copy the session report from History';
+    return [parts.join(' · '), ...(present(workSets) ? [detail] : [])];
 }
 
 function activitySummaryLine(row: LedgerExport['facts']['activities']['items'][number]): string {

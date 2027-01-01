@@ -320,7 +320,7 @@ function exportSet(row: PerformedSetRow): ExportedPerformedSet {
     };
 }
 
-function exportPrescription(target: PrescribedStepTarget): ExportedPrescription {
+export function exportPrescription(target: PrescribedStepTarget): ExportedPrescription {
     return {
         sets: target.sets,
         ...(target.reps !== undefined ? { reps: target.reps } : {}),
@@ -373,7 +373,7 @@ function performedWorkSetCount(work: readonly ExportedPerformedSet[]): number {
 }
 
 /** Projects a structured session step and its logged sets into the exported exercise summary. */
-function exportExercise(step: StructuredStepDetail, entries: StructuredEntriesRead): ExportedExercise {
+export function exportExercise(step: StructuredStepDetail, entries: StructuredEntriesRead): ExportedExercise {
     const sets = step.sets.map(exportSet);
     const work = sets.filter(set => !set.isWarmup);
     const warmup = sets.filter(set => set.isWarmup);

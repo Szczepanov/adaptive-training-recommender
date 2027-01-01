@@ -7,6 +7,7 @@
  * remains `reconciliationService.ts`'s job).
  */
 import { sessionExecutionService } from '../services/sessionExecutionService';
+import { readDiaryOutbox } from '../services/diaryOutbox';
 import { resolveSessionDefinition } from '../sessions/sessionDefinitionResolver';
 import { comparePlannedVsPerformed } from '../sessions/performedComparison';
 import { addDaysToLocalDateString } from '../utils/localDate';
@@ -14,7 +15,6 @@ import type { NormalizedGarminActivity } from '../engine/models';
 import type {
     CompletedWorkoutSourceReads,
     CompletedWorkoutView,
-    OutboxSnapshot,
     PerformedRestAvailability,
     ProviderSourceRead,
     ReconciliationSweepStatus,
@@ -119,21 +119,6 @@ function summarizeExecution(execution: SessionExecution): StructuredExecutionSum
         ...(evidence?.unexpectedFatigue !== undefined ? { unexpectedFatigue: evidence.unexpectedFatigue } : {}),
         ...(note ? { note } : {}),
     };
-}
-
-/** Diary receipts are per-device localStorage; a malformed store throws and must read as
- * unreadable, never as an empty outbox. */
-function readOutbox(userId: string, executionId: string): OutboxSnapshot {
-    try {
-        const receipts = sessionExecutionService.getDiaryReceipts(userId, executionId);
-        return {
-            status: 'read',
-            queued: receipts.filter(receipt => receipt.state === 'queued').length,
-            failed: receipts.filter(receipt => receipt.state === 'failed').length,
-        };
-    } catch {
-        return { status: 'unreadable' };
-    }
 }
 
 function isGarminProvider(provider: string): boolean {
@@ -249,7 +234,7 @@ async function hydrateOccurrence(
     const sourceReads: CompletedWorkoutSourceReads = {
         structured: structuredHydration.read,
         provider: providerReadFor(providerRefs, providerSources, context.activitiesReadable),
-        outbox: structuredRef ? readOutbox(userId, structuredRef.executionId) : { status: 'not_linked' },
+        outbox: structuredRef ? readDiaryOutbox(userId, structuredRef.executionId) : { status: 'not_linked' },
         reconciliationSweep: context.reconciliationSweep,
         ambiguousCounterpart: false,
     };

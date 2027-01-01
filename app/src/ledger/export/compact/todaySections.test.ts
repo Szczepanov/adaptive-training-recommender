@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLedgerExport } from '../buildLedgerExport.ts';
-import { fullInput } from '../ledgerExportFixtures.testSupport.ts';
+import { fullInput, fullRecords } from '../ledgerExportFixtures.testSupport.ts';
 import type { LedgerExport, LedgerFlag, LedgerValue } from '../schema.ts';
 import { renderLedgerExportCompact } from './renderLedgerExportCompact.ts';
 import { renderTodaySections } from './todaySections.ts';
@@ -20,7 +20,9 @@ function withBaselines(ledger: LedgerExport): LedgerExport {
     return ledger;
 }
 
-const build = (purpose: 'morning' | 'planning' = 'morning') => buildLedgerExport(fullInput({ purpose }));
+/** The placement path: with no schedule read, placements are all that describes the coming days. */
+const build = (purpose: 'morning' | 'planning' = 'morning') =>
+    buildLedgerExport(fullInput({ purpose, records: { ...fullRecords(), plannedSessions: undefined } }));
 
 const todayFlag = (over: Partial<LedgerFlag>): LedgerFlag => ({
     id: 'injury_constraint_touches_session', observedOn: '2026-11-20', evaluatedAt: null, definitionVersion: null,

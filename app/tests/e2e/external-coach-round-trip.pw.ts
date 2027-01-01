@@ -211,3 +211,35 @@ test('v5 compatibility: external-plan@5 imports, executes, and exports in ledger
     { executionId: execution.executionId, executedDefinition: 'authored' },
   ]);
 });
+
+test('a freshly imported, untouched plan exports its upcoming session with the planned load', async ({ page }) => {
+  const athlete = await provisionAthlete();
+  const today = await seedRecoverySnapshot(athlete);
+  await seedLedgerModePreferences(athlete, today);
+  await seedExternalPlanningMode(athlete);
+
+  const definition = structuredClone(strengthDefinition);
+  const squat = definition.blocks.flatMap(block => block.steps).find(step => step.id === 'step-str-1')!;
+  squat.load = { kind: 'mass', kg: 117.5 };
+  const upcoming = coachSession(today, {
+    id: 'session-next-week', title: 'E2E next week strength', definition,
+    placement: { ...coachSession(today).placement, week: 2 },
+  });
+  const plan = buildV6Plan(today, { sessions: [coachSession(today), upcoming] });
+  const nextDate = addDaysToLocalDateString(today, 7);
+
+  await signInThroughUi(page, athlete);
+  await previewPlan(page, plan);
+  await page.getByRole('button', { name: 'Import this plan' }).click();
+  await expect(page.getByRole('heading', { name: `This week in ${plan.title}` })).toBeVisible();
+
+  const text = await ledgerPlanningBrief(page);
+  expect(text).toContain(`${today} ${plan.sessions[0].title}`);
+  expect(text).toContain(`${nextDate} ${upcoming.title}`);
+  expect(text).toMatch(/Back Squat: 3×5(–5)? @ 117\.5 kg/);
+  const ledger = await exportLedgerJson(page);
+  expect(ledger.coachingHistory.placements.items).toHaveLength(0);
+  expect(ledger.coachingHistory.plannedSessions.state).toBe('measured');
+  expect(ledger.coachingHistory.plannedSessions.items.map(row => row.fields.sessionId.value))
+    .toEqual(['session-today', 'session-next-week']);
+});

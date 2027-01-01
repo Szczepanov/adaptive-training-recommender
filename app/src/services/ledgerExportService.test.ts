@@ -29,7 +29,9 @@ vi.mock('./trainingSettingsService', () => ({ trainingSettingsService: { peekTra
 vi.mock('../nutrition/nutritionService', () => ({ nutritionService: { getNutritionDaysState: reads.nutrition = vi.fn() } }));
 vi.mock('../sessions/sessionDefinitionResolver', () => ({ resolveSessionDefinition: reads.definition }));
 vi.mock('../training-occurrence/repository', () => ({ performedTrainingOccurrenceRepository: { queryActiveInDateWindow: reads.performed } }));
-vi.mock('./externalPlanService', () => ({ externalPlanService: {
+vi.mock('./externalPlanService', async () => ({
+    computeContentHash: (await import('../engine/externalPlanHash')).computeContentHash,
+    externalPlanService: {
     listPlanIds: reads.plans, getHeaderState: reads.header, getActivationState: reads.activations,
     getRevisionState: reads.revision, getPlacementState: reads.placement, getPlacementHistoryState: reads.history,
 } }));
@@ -94,6 +96,28 @@ describe('LedgerExportService', () => {
         expect(output.facts.sessionResponses.state).toBe('unavailable');
         expect(output.facts.activities.state).toBe('unavailable');
         expect(output.facts.checkins.state).toBe('measured');
+    });
+    it('reads the plan schedule from the as-of date and leaves a past export unresolved', async () => {
+        const service = new LedgerExportService();
+        const current = await service.build('owner', { ...request, exportedAt: '2026-11-20T06:00:00Z' });
+        expect(reads.fixed).toHaveBeenCalledWith('owner', AS_OF, '2026-12-04');
+        expect(reads.fixed).toHaveBeenCalledWith('owner', '2026-11-07', '2026-11-26');
+        expect(current.coachingHistory.plannedSessions).toMatchObject({ state: 'measured', items: [] });
+        const past = await service.build('owner', { ...request, exportedAt: '2026-11-22T06:00:00Z' });
+        expect(past.sources.find(source => source.source === 'external_plan_schedule'))
+            .toMatchObject({ state: 'unavailable', reason: 'as_of_date_in_past' });
+    });
+    it('still exports completely when one performed session cannot be formatted', async () => {
+        const source = { kind: 'catalog', workoutId: 'w-1', catalogVersion: '1' };
+        reads.performed.mockResolvedValue([{ performedOccurrenceId: 'pto-1', status: 'active', localDate: '2026-11-19',
+            modality: 'Strength', sourceRefs: [{ kind: 'structured_execution', executionId: 'exec-1' }] }]);
+        reads.executions.mockResolvedValue({ invalidRecords: 0, executions: [{
+            execution: { executionId: 'exec-1', sessionSource: source, date: '2026-11-19', state: 'completed' }, entries: [] }] });
+        reads.definition.mockResolvedValue(available({ blocks: [{ id: 'm', role: 'main', steps: [{ id: 'a', kind: 'exercise', title: 7 }] }] }));
+        const output = await new LedgerExportService().build('owner', request);
+        expect(output.facts.performedTraining.state).toBe('measured');
+        expect(output.facts.performedTraining.items[0].fields.exerciseSets).toMatchObject({ value: null, state: 'invalid' });
+        expect(output.sources).toHaveLength(SOURCE_KEYS.length);
     });
     it('is semantically deterministic and does not widen the morning window', async () => {
         reads.recovery.mockResolvedValue(available(fullRecords().recovery));

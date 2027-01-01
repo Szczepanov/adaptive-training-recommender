@@ -90,7 +90,8 @@ export function morningKeptRevisionIds(ledger: LedgerExport): ReadonlySet<string
 
     const referencedRevisions = new Set<string>();
     const referencedPlans = new Set<string>();
-    for (const row of [...ledger.coachingHistory.placements.items, ...ledger.coachingHistory.plannedToPerformed.items]) {
+    for (const row of [...ledger.coachingHistory.placements.items, ...ledger.coachingHistory.plannedToPerformed.items,
+        ...ledger.coachingHistory.plannedSessions.items]) {
         const planId = row.fields.planId?.value;
         const revision = row.fields.revision?.value;
         if (planId !== null && planId !== undefined && revision !== null && revision !== undefined) {

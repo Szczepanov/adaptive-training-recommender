@@ -7,6 +7,8 @@ import { buildActivities } from './buildActivities.ts';
 import { collect, sourceState, type BuildContext } from './buildContext.ts';
 import type { LedgerExportRecords, OccurrenceInput } from './inputs.ts';
 import { fact, fieldMap, notYetSupported, rangedFact, record, withSourceState, type ValueRange } from './ledgerValue.ts';
+import { exerciseSetsReader } from './buildExerciseSets.ts';
+import { buildStrengthMaxes } from './buildStrengthMaxes.ts';
 import { linkedResponseIds, setCountFacts } from './performedTrainingLinks.ts';
 import {
     ASSESSMENT_FIELDS,
@@ -119,6 +121,7 @@ function occurrenceDurationMin(row: OccurrenceInput): number | null {
 
 function buildPerformedTraining(records: LedgerExportRecords, context: BuildContext): LedgerFacts['performedTraining'] {
     const responsesState = sourceState(context, 'session_responses', records.sessionResponses !== undefined);
+    const exerciseSets = exerciseSetsReader(records.performedOccurrences, occurrenceDate, context);
     return collect(context, {
         key: 'performed_training_occurrences',
         records: records.performedOccurrences,
@@ -139,6 +142,7 @@ function buildPerformedTraining(records: LedgerExportRecords, context: BuildCont
                     : notYetSupported('adaptive'),
                 ...setCountFacts(row, base),
                 linkedResponseIds: linkedResponseIds(row, records, responsesState, base),
+                exerciseSets: exerciseSets(row, base),
             };
             return record(row.performedOccurrenceId, observedOn ?? null, values);
         },
@@ -309,5 +313,6 @@ export function buildFacts(records: LedgerExportRecords, context: BuildContext):
         nutrition: buildNutrition(records, context),
         activities: buildActivities(records, context),
         events: buildOutcomes(records, context),
+        strengthMaxes: buildStrengthMaxes(records, context),
     };
 }

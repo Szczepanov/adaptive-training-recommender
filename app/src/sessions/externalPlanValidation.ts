@@ -4,6 +4,7 @@ import { validateExternalTrainingPlanV3, EXTERNAL_PLAN_SCHEMA_V3 } from './exter
 import { validateExternalTrainingPlanV4, EXTERNAL_PLAN_SCHEMA_V4 } from './externalPlanV4';
 import { validateExternalTrainingPlanV5, EXTERNAL_PLAN_SCHEMA_V5 } from './externalPlanV5';
 import { validateExternalTrainingPlanV6, EXTERNAL_PLAN_SCHEMA_V6 } from './externalPlanV6';
+import { effortErrors, percentLoadErrors, timingErrors } from './externalPlanImportChecks';
 
 /** The shared pure boundary for every persisted/imported external-plan revision. */
 export function validateAnyExternalTrainingPlan(raw: unknown) {
@@ -29,12 +30,15 @@ function oversizedSessionIdErrors(raw: unknown): ValidationError[] {
 
 /** #945: the stricter boundary for a *new* import. Adds the persisted session-identity bound
  * to the shared contract, so an imported session can always be written to the recommendation
- * audit and the session-occurrence rules. Reads of already-stored revisions keep using
- * `validateAnyExternalTrainingPlan`: Firestore rules cannot bound ids inside a stored plan, so
- * an earlier revision with a longer id must stay readable rather than vanish. */
+ * audit and the session-occurrence rules, requires a `percent` on percentage loads and well-formed step effort, rest and tempo. Reads of
+ * already-stored revisions keep using `validateAnyExternalTrainingPlan`: an earlier revision with
+ * a longer id (Firestore rules cannot bound ids inside a stored plan), a malformed percentage or
+ * malformed effort must stay readable rather than vanish. */
 export function validateExternalPlanImport(raw: unknown): ReturnType<typeof validateAnyExternalTrainingPlan> {
     const result = validateAnyExternalTrainingPlan(raw);
-    const idErrors = oversizedSessionIdErrors(raw);
-    if (idErrors.length === 0) return result;
-    return { isValid: false, errors: [...result.errors, ...idErrors] };
+    const importErrors = [
+        ...oversizedSessionIdErrors(raw), ...percentLoadErrors(raw), ...effortErrors(raw), ...timingErrors(raw),
+    ];
+    if (importErrors.length === 0) return result;
+    return { isValid: false, errors: [...result.errors, ...importErrors] };
 }

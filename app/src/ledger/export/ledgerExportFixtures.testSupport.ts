@@ -18,6 +18,7 @@ import type {
     BuildLedgerExportInput,
     LedgerExportRecords,
     OccurrenceInput,
+    PlannedSessionInput,
 } from './inputs.ts';
 
 import {
@@ -200,6 +201,10 @@ export const preferences: UserPreferences = {
     deprioritizedModalities: [],
     avoidedModalities: [],
     explanationVerbosity: 'brief',
+    performanceProfile: {
+        estimated1RmKg: { back_squat: 140 },
+        estimated1RmSources: { back_squat: { source: 'manual', computedAt: '2026-11-04T10:00:00Z' } },
+    },
     conservativeBias: false,
     preferredUnits: { distance: 'km', weight: 'kg', temperature: 'celsius' },
     schemaVersion: 1,
@@ -259,6 +264,20 @@ export const occurrence: OccurrenceInput = withExtra({
     structuredExecutionIds: ['exec-1'],
     setCounts: { planned: { value: 5 }, work: { value: 4 }, warmup: { value: 1 } },
 }, { userId: FAKE_USER_ID });
+
+/** The governed schedule matching the `plan-1@2` placements from the as-of date on. */
+export function plannedRows(): PlannedSessionInput[] {
+    const session = (sessionId: string, date: string, title: string): PlannedSessionInput => ({
+        kind: 'session', planId: 'plan-1', revision: 2, sessionId, date, status: 'planned', changedByAthlete: false, title,
+        priority: 'key', modality: 'strength', intensity: 'moderate', durationMin: 30, durationMax: 60,
+        summary: 'Short activation ride', prescription: ['Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s'],
+    });
+    return [
+        session('s4', '2026-11-20', 'Openers'),
+        { kind: 'rest', planId: 'plan-1', revision: 2, date: '2026-11-21' },
+        session('s3', '2026-11-22', 'Tempo intervals'),
+    ];
+}
 
 /** A fully populated record set exercising every collection. */
 export function fullRecords(): LedgerExportRecords {
@@ -332,6 +351,7 @@ export function fullRecords(): LedgerExportRecords {
         }],
         plannedToPerformed: [{ planId: 'plan-1', revision: 2, sessionId: 's1', date: '2026-11-19', performedOccurrenceId: 'occ-1' }],
         planExecutions: [{ planId: 'plan-1', revision: 2, sessionId: 's1', state: 'completed' }],
+        plannedSessions: plannedRows(),
         choiceOverrides: [{
             id: 'exec-1:choice-1:0', date: '2026-11-19', executionState: 'completed', correctedLater: false, planId: 'plan-1', sessionId: 's1',
             kind: 'swapped', step: 'Back Squat', replacement: 'Goblet Squat', reason: 'Knee felt tight',

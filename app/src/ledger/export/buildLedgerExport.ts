@@ -51,6 +51,7 @@ const RECORD_KEY_BY_SOURCE: Record<SourceKey, keyof LedgerExportRecords> = {
     constraints: 'constraints',
     external_plan_revisions: 'planRevisions',
     external_plan_placements: 'placements',
+    external_plan_schedule: 'plannedSessions',
     planned_to_performed: 'plannedToPerformed',
 };
 

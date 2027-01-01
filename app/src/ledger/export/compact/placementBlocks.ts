@@ -18,7 +18,7 @@ function header(row: Placement, group?: string): string {
     return parts.filter(Boolean).join(' ');
 }
 
-function historyLine(history: LedgerValue<unknown>): string[] {
+export function historyLine(history: LedgerValue<unknown>): string[] {
     if (!Array.isArray(history.value)) return [];
     const last = history.value[history.value.length - 1] as { changedOn?: string } | undefined;
     return [`history: ${history.value.length} recorded change${history.value.length === 1 ? '' : 's'}${last?.changedOn ? `, latest ${text(last.changedOn)}` : ''}`];

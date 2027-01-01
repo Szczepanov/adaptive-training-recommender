@@ -31,23 +31,25 @@ totalSteps: 0 steps (D-1)
 stressAvg: 25 score
 missing: weightKg, bodyFatPct (missing)
 flags: illness_anomaly unknown (unavailable; definition v1); illness_risk_symptom unknown (unavailable; definition v1); injury_constraint_touches_session unknown (unavailable; definition v1); recovery_beyond_baseline unknown (unavailable; definition v1)
-placements (external_plan_placements; adaptive):
-2026-11-20 Openers [support] (planned) plan-1@2:s4
+planned sessions (external_plan_schedule; adaptive):
+2026-11-20 Openers [key] (planned) plan-1@2:s4
+strength · intensity moderate · 30–60 min
 summary: Short activation ride
-missing: stepNotes, fallback (not_recorded); statusHistory (not_yet_supported)
+- Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s
+missing: fallback (not_recorded)
 
 ## Yesterday (2026-11-19)
 Cycling · 60 min · 4/5 work sets (+1 warm-up) · sRPE 6 (source athlete) · executedDefinition: unavailable · planned: Endurance ride (plan-1@2:s1 → occ-1)
 detail: copy the session report from History
 
 ## Upcoming (2026-11-21…2026-11-27)
-placements (external_plan_placements; adaptive):
+planned sessions (external_plan_schedule; adaptive):
+prescription lines after 2026-11-20 are omitted in the morning export
+2026-11-21 rest day (authored) plan-1@2/rest/2026-11-21
 2026-11-22 Tempo intervals [key] (planned) plan-1@2:s3
-summary: 3x10 min at tempo
-note: Stay seated
-note: Cadence 90
-fallback: Easy 45 min spin
-missing: statusHistory (not_yet_supported)
+strength · intensity moderate · 30–60 min
+summary: Short activation ride
+missing: fallback (not_recorded)
 
 ## Sources
 flag_evaluations: unavailable
@@ -87,7 +89,7 @@ plannedSets: 5 sets
 workSets: 4 sets
 warmupSets: 1 sets
 linkedResponseIds: resp-1
-missing: executedDefinitions (unavailable); structuredEntries (not_yet_supported)
+missing: executedDefinitions (unavailable); structuredEntries (not_yet_supported); exerciseSets (not_applicable)
 
 ### sessionResponses (session_responses; athlete)
 #### resp-1 (2026-11-19)
@@ -122,6 +124,8 @@ segments (3; type work, conf high; #idx dur power hr/maxHr):
 #1 60s 250W —bpm
 #2 60s 250W —bpm
 missing: maxHr (missing)
+
+strengthMaxes: not_applicable, no rows (preferences)
 
 no rows (measured): assessments, bodyComposition, events
 
@@ -233,3 +237,5 @@ executionState: completed
 correctedLater: false
 
 plannedToPerformed: 1 shown above
+
+plannedSessions: 3 shown above
