@@ -27,7 +27,7 @@
           && hasHunger == hasTiming;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasOwnedUserId(userId) && isDateDocument(date)
         && hasBoundedHealthContext(request.resource.data)
         && hasMergedCheckinCouplings(request.resource.data);

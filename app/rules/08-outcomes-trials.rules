@@ -33,7 +33,7 @@
           && data.updatedAt is string;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidPerformedTrainingOccurrence(userId, occurrenceId);
       allow update: if hasValidPerformedTrainingOccurrence(userId, occurrenceId)
         && keepsOwnership(userId)
@@ -61,7 +61,7 @@
           && data.updatedAt is string;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidPerformedOccurrenceSourceLink(userId);
       // Only `performedOccurrenceId` may change on update -- the merge/unlink repair
       // paths re-point a link to a survivor/new occurrence; `sourceKey`/`sourceKind`
@@ -107,7 +107,7 @@
           && hasStringTimestamps(data);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidSessionResponse(userId, responseId);
       allow update: if hasValidSessionResponse(userId, responseId)
         && keepsOwnership(userId)
@@ -187,7 +187,7 @@
           && data.createdAt is string && data.createdAt.size() > 0;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidMeasurementProtocol(userId, protocolId, revisionId);
     }
 
@@ -229,7 +229,7 @@
           );
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidAssessmentAttempt(userId, attemptId);
       allow update: if hasValidAssessmentAttempt(userId, attemptId)
         && hasValidAssessmentAttemptTransition();
@@ -348,7 +348,7 @@
           && hasValidObservationProtocolBinding(userId, data);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidObservationHead(userId, observationKey)
         && request.resource.data.headRevision == 1
         && revisionAfterHead(userId, observationKey, 1);
@@ -358,7 +358,7 @@
         && revisionAfterHead(userId, observationKey, request.resource.data.headRevision);
 
       match /revisions/{revisionId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if hasValidMetricObservationRevision(userId, observationKey, revisionId)
           && observationHeadAfterRevision(userId, observationKey, request.resource.data.revision)
           && (
@@ -448,7 +448,7 @@
           && isBoundedString(data.createdAt, 64);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidAssessmentTrial(userId, attemptId, trialId);
     }
 
@@ -517,7 +517,7 @@
           );
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidOutcomeEvaluationHead(userId, evaluationId)
         && request.resource.data.currentRevision == 1
         && outcomeEvaluationRevisionAfterHead(userId, evaluationId, 1);
@@ -528,7 +528,7 @@
         && outcomeEvaluationRevisionAfterHead(userId, evaluationId, request.resource.data.currentRevision);
 
       match /revisions/{revisionId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if hasValidOutcomeEvaluationRevision(userId, evaluationId, revisionId)
           && request.resource.data.status == 'draft'
           && outcomeEvaluationHeadAfterRevision(userId, evaluationId, request.resource.data.revision)
@@ -611,6 +611,6 @@
           && data.createdAt is string && data.createdAt.size() > 0;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidCompetitionOutcome(userId, outcomeId);
     }

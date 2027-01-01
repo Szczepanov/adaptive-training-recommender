@@ -1,0 +1,113 @@
+
+    // ADR-0055: a single-use invite. Knowing the 128-bit code lets a signed-in athlete read it
+    // and accept it; it never gives the coach or anyone else access by itself.
+    match /coach_invites/{code} {
+      function invitePathGrant(data) {
+        return /databases/$(database)/documents/users/$(request.auth.uid)/coach_grants/$(data.coachUid);
+      }
+
+      allow get: if request.auth != null;
+      allow list: if request.auth != null && resource.data.coachUid == request.auth.uid;
+      allow create: if request.auth != null
+        && code.matches('^[0-9a-f]{32}$')
+        && request.resource.data.keys().hasOnly(['coachUid', 'coachName', 'status', 'createdAt', 'expiresAt', 'acceptedBy', 'athleteName'])
+        && request.resource.data.keys().hasAll(['coachUid', 'coachName', 'status', 'createdAt', 'expiresAt', 'acceptedBy', 'athleteName'])
+        && request.resource.data.coachUid == request.auth.uid
+        && isBoundedString(request.resource.data.coachName, 80)
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
+        && request.resource.data.acceptedBy == null
+        && request.resource.data.athleteName == null;
+      // Cancel (coach) or accept (athlete, in the same commit as the grant that names it).
+      allow update: if request.auth != null
+        && resource.data.status == 'open'
+        && request.time < resource.data.expiresAt
+        && (resource.data.coachUid == request.auth.uid
+          ? (request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+          : (request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'athleteName'])
+            && request.resource.data.acceptedBy == request.auth.uid
+            && isBoundedString(request.resource.data.athleteName, 80)
+            && getAfter(invitePathGrant(resource.data)).data.inviteCode == code
+            && getAfter(invitePathGrant(resource.data)).data.status == 'active'));
+    }
+
+    match /users/{userId}/coach_grants/{coachUid} {
+      // Accepting: the invite is open and unexpired before the commit and accepted by this
+      // athlete after it, so a used invite can never open a grant again.
+      function acceptsInvite(userId, coachUid) {
+        let data = request.resource.data;
+        let path = /databases/$(database)/documents/coach_invites/$(data.inviteCode);
+        let before = get(path).data;
+        return hasOwnedUserId(userId)
+          && coachUid != userId
+          && data.keys().hasOnly(['userId', 'coachUid', 'coachName', 'status', 'consentVersion', 'inviteCode', 'grantedAt', 'revokedAt', 'lastChangeId'])
+          && data.coachUid == coachUid
+          && data.status == 'active'
+          && data.consentVersion == 1
+          && data.grantedAt == request.time
+          && data.revokedAt == null
+          && data.inviteCode is string && data.inviteCode.matches('^[0-9a-f]{32}$')
+          && before.status == 'open'
+          && request.time < before.expiresAt
+          && before.coachUid == coachUid
+          && data.coachName == before.coachName
+          && getAfter(path).data.status == 'accepted'
+          && getAfter(path).data.acceptedBy == userId;
+      }
+
+      function endsAccess() {
+        return resource.data.status == 'active'
+          && request.resource.data.status == 'revoked'
+          && request.resource.data.revokedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt']);
+      }
+
+      allow get: if isOwner(userId) || (request.auth != null && request.auth.uid == coachUid);
+      allow list: if isOwner(userId);
+      allow create: if acceptsInvite(userId, coachUid) && request.resource.data.lastChangeId == null;
+      allow update: if (isOwner(userId) && resource.data.status == 'revoked'
+          && acceptsInvite(userId, coachUid)
+          && request.resource.data.lastChangeId == resource.data.lastChangeId)
+        || ((isOwner(userId) || (request.auth != null && request.auth.uid == coachUid)) && endsAccess())
+        || (request.auth != null && request.auth.uid == coachUid
+          && resource.data.status == 'active'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastChangeId'])
+          && isNewCoachChange(userId, request.resource.data.lastChangeId, ['goals', 'setup', 'maxes', 'plan', 'schedule']));
+    }
+
+    match /users/{userId}/coach_changes/{changeId} {
+      allow read: if canRead(userId);
+      // Create-only: a record is never edited, so it describes exactly one commit.
+      allow create: if isActiveCoach(userId)
+        && request.resource.data.keys().hasOnly(['userId', 'coachUid', 'area', 'summary', 'createdAt'])
+        && request.resource.data.userId == userId
+        && request.resource.data.coachUid == request.auth.uid
+        && request.resource.data.area in ['goals', 'setup', 'maxes', 'plan', 'schedule']
+        && isBoundedString(request.resource.data.summary, 200)
+        && request.resource.data.createdAt == request.time
+        && getAfter(coachGrantPath(userId)).data.lastChangeId == changeId;
+    }
+
+    match /users/{userId}/coaching_settings/profile {
+      function hasValidCoachingSettings(userId) {
+        let data = request.resource.data;
+        return hasWritableUserId(userId, ['schedule'])
+          && data.keys().hasOnly(['userId', 'autoShiftEnabled', 'trainingDays', 'createdAt', 'updatedAt'])
+          && data.autoShiftEnabled is bool
+          && data.trainingDays is list
+          && data.trainingDays.size() >= 1 && data.trainingDays.size() <= 7
+          && data.trainingDays.hasOnly(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
+          && data.updatedAt == request.time;
+      }
+
+      allow read: if canRead(userId);
+      allow create: if hasValidCoachingSettings(userId) && request.resource.data.createdAt == request.time;
+      allow update: if hasValidCoachingSettings(userId)
+        && resource.data.userId == userId
+        && keepsCreatedAt();
+    }

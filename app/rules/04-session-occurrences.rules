@@ -35,7 +35,7 @@
           && (!('companionSessions' in data) || data.companionSessions is list);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidSessionDefinitionHeader(userId, definitionId);
       allow update: if hasValidSessionDefinitionHeader(userId, definitionId)
         && keepsOwnership(userId)
@@ -44,7 +44,7 @@
       allow delete: if isOwner(userId);
 
       match /revisions/{revId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if hasValidSessionDefinitionRevision(userId, definitionId, revId);
       }
     }
@@ -139,7 +139,7 @@
           && reservation.data.occurrenceId == occurrenceId;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidSessionOccurrence(userId, occurrenceId);
       allow update: if hasValidSessionOccurrence(userId, occurrenceId)
         && keepsOwnership(userId)

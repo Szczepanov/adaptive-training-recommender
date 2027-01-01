@@ -3,7 +3,7 @@
     match /users/{userId}/external_plans/{planId} {
       function hasValidExternalPlanHeader(userId) {
         let data = request.resource.data;
-        return hasOwnedUserId(userId)
+        return hasWritableUserId(userId, ['plan', 'schedule'])
           && data.keys().hasOnly(['userId', 'planId', 'revision', 'title', 'startDate', 'weekCount', 'contentHash', 'importedAt', 'supersededFrom', 'updatedAt'])
           && isBoundedString(data.planId, 64)
           && isPositiveInt(data.revision)
@@ -19,40 +19,35 @@
       // required week/day presence are owned by validateRestDays (externalPlanV3.ts), which
       // validateExternalPlanImport runs in ExternalPlanService.import before the revision is
       // written. Revisions are create-only, full-document writes.
-      function isValidExternalRestDirective(directive) {
-        return directive is map
-          && directive.keys().hasOnly(['id', 'week', 'day'])
-          && isBoundedString(directive.id, 64);
+      // Runs up to 26 times in one evaluation, and a coach write also pays for the grant checks
+      // (ADR-0055), so it is written for few expressions: keys() rejects a non-map, and the
+      // single regex is the same 1..64-character string bound as isBoundedString(id, 64).
+      function isValidExternalRestDirective(directive, allowedKeys) {
+        return directive.keys().hasOnly(allowedKeys)
+          && directive.id.matches('(?s)^.{1,64}$');
       }
 
+      // Padding the list to 26 valid entries replaces 26 `size() < n ||` guards, which alone
+      // cost more than the whole coach grant check.
       function hasValidExternalRestDirectives(restDays) {
+        let allowedKeys = ['id', 'week', 'day'];
+        let e = {'id': 'pad'};
+        let nine = [e, e, e, e, e, e, e, e, e];
+        let d = restDays.concat(nine).concat(nine).concat(nine);
         return restDays is list && restDays.size() <= 26
-          && (restDays.size() < 1 || isValidExternalRestDirective(restDays[0]))
-          && (restDays.size() < 2 || isValidExternalRestDirective(restDays[1]))
-          && (restDays.size() < 3 || isValidExternalRestDirective(restDays[2]))
-          && (restDays.size() < 4 || isValidExternalRestDirective(restDays[3]))
-          && (restDays.size() < 5 || isValidExternalRestDirective(restDays[4]))
-          && (restDays.size() < 6 || isValidExternalRestDirective(restDays[5]))
-          && (restDays.size() < 7 || isValidExternalRestDirective(restDays[6]))
-          && (restDays.size() < 8 || isValidExternalRestDirective(restDays[7]))
-          && (restDays.size() < 9 || isValidExternalRestDirective(restDays[8]))
-          && (restDays.size() < 10 || isValidExternalRestDirective(restDays[9]))
-          && (restDays.size() < 11 || isValidExternalRestDirective(restDays[10]))
-          && (restDays.size() < 12 || isValidExternalRestDirective(restDays[11]))
-          && (restDays.size() < 13 || isValidExternalRestDirective(restDays[12]))
-          && (restDays.size() < 14 || isValidExternalRestDirective(restDays[13]))
-          && (restDays.size() < 15 || isValidExternalRestDirective(restDays[14]))
-          && (restDays.size() < 16 || isValidExternalRestDirective(restDays[15]))
-          && (restDays.size() < 17 || isValidExternalRestDirective(restDays[16]))
-          && (restDays.size() < 18 || isValidExternalRestDirective(restDays[17]))
-          && (restDays.size() < 19 || isValidExternalRestDirective(restDays[18]))
-          && (restDays.size() < 20 || isValidExternalRestDirective(restDays[19]))
-          && (restDays.size() < 21 || isValidExternalRestDirective(restDays[20]))
-          && (restDays.size() < 22 || isValidExternalRestDirective(restDays[21]))
-          && (restDays.size() < 23 || isValidExternalRestDirective(restDays[22]))
-          && (restDays.size() < 24 || isValidExternalRestDirective(restDays[23]))
-          && (restDays.size() < 25 || isValidExternalRestDirective(restDays[24]))
-          && (restDays.size() < 26 || isValidExternalRestDirective(restDays[25]));
+          && isValidExternalRestDirective(d[0], allowedKeys) && isValidExternalRestDirective(d[1], allowedKeys)
+          && isValidExternalRestDirective(d[2], allowedKeys) && isValidExternalRestDirective(d[3], allowedKeys)
+          && isValidExternalRestDirective(d[4], allowedKeys) && isValidExternalRestDirective(d[5], allowedKeys)
+          && isValidExternalRestDirective(d[6], allowedKeys) && isValidExternalRestDirective(d[7], allowedKeys)
+          && isValidExternalRestDirective(d[8], allowedKeys) && isValidExternalRestDirective(d[9], allowedKeys)
+          && isValidExternalRestDirective(d[10], allowedKeys) && isValidExternalRestDirective(d[11], allowedKeys)
+          && isValidExternalRestDirective(d[12], allowedKeys) && isValidExternalRestDirective(d[13], allowedKeys)
+          && isValidExternalRestDirective(d[14], allowedKeys) && isValidExternalRestDirective(d[15], allowedKeys)
+          && isValidExternalRestDirective(d[16], allowedKeys) && isValidExternalRestDirective(d[17], allowedKeys)
+          && isValidExternalRestDirective(d[18], allowedKeys) && isValidExternalRestDirective(d[19], allowedKeys)
+          && isValidExternalRestDirective(d[20], allowedKeys) && isValidExternalRestDirective(d[21], allowedKeys)
+          && isValidExternalRestDirective(d[22], allowedKeys) && isValidExternalRestDirective(d[23], allowedKeys)
+          && isValidExternalRestDirective(d[24], allowedKeys) && isValidExternalRestDirective(d[25], allowedKeys);
       }
 
       function hasValidExternalPlanRevision() {
@@ -65,35 +60,24 @@
         // rule-evaluation-budget lesson `intent_blocks`' own rules already document below, and
         // `engine/blockIntent.ts`'s validateIntentBlock (via validatePlanIntentBlocks) is
         // authoritative for its deep cross-field invariants.
-        let restDaySchemas = [
-          'adaptive-training-recommender/external-plan@3',
-          'adaptive-training-recommender/external-plan@4',
-          'adaptive-training-recommender/external-plan@5',
-          'adaptive-training-recommender/external-plan@6',
-        ];
+        let version = data.schema.split('@')[1];
+        let hasRestDays = version in ['3', '4', '5', '6'];
         // v5/v6 may carry intentBlocks -- v3/v4 keep rejecting it, same as v1/v2 keep
         // rejecting restDays.
-        let isV5OrV6 = data.schema in ['adaptive-training-recommender/external-plan@5', 'adaptive-training-recommender/external-plan@6'];
+        let isV5OrV6 = version in ['5', '6'];
         return data.keys().hasAll(['schema', 'planId', 'revision', 'title', 'startDate', 'weekCount', 'sessions'])
-          && data.schema in [
-            'adaptive-training-recommender/external-plan@1',
-            'adaptive-training-recommender/external-plan@2',
-            'adaptive-training-recommender/external-plan@3',
-            'adaptive-training-recommender/external-plan@4',
-            'adaptive-training-recommender/external-plan@5',
-            'adaptive-training-recommender/external-plan@6',
-          ]
+          && data.schema.matches('^adaptive-training-recommender/external-plan@[1-6]$')
           && (isV5OrV6
                 ? data.keys().hasOnly(['schema', 'planId', 'revision', 'title', 'startDate', 'weekCount', 'notes', 'sessions', 'restDays', 'intentBlocks'])
                    && data.keys().hasAll(['restDays'])
-                : data.schema in restDaySchemas
+                : hasRestDays
                   ? data.keys().hasOnly(['schema', 'planId', 'revision', 'title', 'startDate', 'weekCount', 'notes', 'sessions', 'restDays'])
                      && data.keys().hasAll(['restDays'])
                   : data.keys().hasOnly(['schema', 'planId', 'revision', 'title', 'startDate', 'weekCount', 'notes', 'sessions']))
           && isPositiveInt(data.revision)
           && isValidActivityDate(data.startDate)
           && isPositiveInt(data.weekCount) && data.weekCount <= 26
-          && (!(data.schema in restDaySchemas)
+          && (!hasRestDays
             || hasValidExternalRestDirectives(data.restDays))
           && (!isV5OrV6
             || !('intentBlocks' in data.keys())
@@ -103,7 +87,7 @@
 
       function hasValidExternalPlanPlacement(userId) {
         let data = request.resource.data;
-        return hasOwnedUserId(userId)
+        return data.userId == userId
           && data.keys().hasOnly(['userId', 'planId', 'revision', 'assignments', 'successors', 'updatedAt'])
           && isBoundedString(data.planId, 64)
           && isPositiveInt(data.revision)
@@ -116,7 +100,7 @@
         let data = request.resource.data;
         let header = getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)).data;
         let revision = getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)).data;
-        return hasOwnedUserId(userId)
+        return hasWritableUserId(userId, ['plan', 'schedule'])
           && data.keys().hasOnly(['userId', 'planId', 'revision', 'contentHash', 'effectiveFrom', 'activatedAt'])
           && data.planId == planId
           && isPositiveInt(data.revision)
@@ -137,25 +121,32 @@
   );
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidExternalPlanHeader(userId);
       allow update: if hasValidExternalPlanHeader(userId)
-        && keepsOwnership(userId)
+        && resource.data.userId == userId
         && request.resource.data.planId == resource.data.planId
         && request.resource.data.revision >= resource.data.revision;
       allow delete: if isOwner(userId);
 
       match /revisions/{revisionId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId)
+        allow read: if canRead(userId);
+        allow create: if canWrite(userId, ['plan', 'schedule'])
           && hasValidExternalPlanRevision()
           && request.resource.data.planId == planId
           && string(request.resource.data.revision) == revisionId;
 
         match /placement_history/{eventId} {
-          allow read: if isOwner(userId);
-          allow create: if hasOwnedUserId(userId)
-            && request.resource.data.keys().hasOnly(['userId', 'planId', 'revision', 'changedOn', 'recordedAt', 'previous', 'assignments', 'successors', 'previousState', 'previousStateReason'])
+          allow read: if canRead(userId);
+          // ADR-0055: origin is who moved the plan. Only a coach write may, and every coach
+          // write must, say 'coach' and name the coach.
+          allow create: if hasWritableUserId(userId, ['plan', 'schedule'])
+            && request.resource.data.keys().hasOnly(['userId', 'planId', 'revision', 'changedOn', 'recordedAt', 'previous', 'assignments', 'successors', 'previousState', 'previousStateReason', 'origin', 'changedBy'])
+            && (isOwner(userId)
+              ? (request.resource.data.get('origin', 'athlete') in ['athlete', 'auto_shift']
+                && request.resource.data.get('changedBy', userId) == userId)
+              : (request.resource.data.get('origin', null) == 'coach'
+                && request.resource.data.get('changedBy', null) == request.auth.uid))
             && request.resource.data.planId == planId
             && request.resource.data.revision is int && string(request.resource.data.revision) == revisionId
             && isValidActivityDate(request.resource.data.changedOn)
@@ -173,24 +164,52 @@
         }
 
         match /placement/{placementId} {
-          allow read: if isOwner(userId);
+          allow read: if canRead(userId);
           allow create, update: if hasValidExternalPlanPlacement(userId)
+            && canWrite(userId, ['plan', 'schedule'])
             && placementId == 'current'
             && request.resource.data.planId == planId
             && string(request.resource.data.revision) == revisionId
             && existsAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId));
           allow delete: if isOwner(userId);
         }
+
+        // ADR-0055: who last set each session's date. Separate from the overlay so the previous
+        // app version can still read every overlay; bound to the overlay version it describes.
+        match /placement_meta/current {
+          function hasValidAutoShift(shift) {
+            return shift is map
+              && shift.keys().hasOnly(['missedSince', 'shiftedOn', 'eventId'])
+              && shift.keys().hasAll(['missedSince', 'shiftedOn', 'eventId'])
+              && isValidActivityDate(shift.missedSince)
+              && isValidActivityDate(shift.shiftedOn)
+              && isBoundedString(shift.eventId, 64);
+          }
+
+          allow read: if canRead(userId);
+          allow create, update: if hasWritableUserId(userId, ['plan', 'schedule'])
+            && request.resource.data.keys().hasOnly(['userId', 'planId', 'revision', 'placementUpdatedAt', 'setBy', 'autoShift'])
+            && request.resource.data.keys().hasAll(['userId', 'planId', 'revision', 'placementUpdatedAt', 'setBy'])
+            && request.resource.data.planId == planId
+            && request.resource.data.revision is int && string(request.resource.data.revision) == revisionId
+            && request.resource.data.placementUpdatedAt is string
+            && request.resource.data.placementUpdatedAt == getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement/current).data.updatedAt
+            && request.resource.data.setBy is map && request.resource.data.setBy.size() <= 120
+            && request.resource.data.setBy.values().hasOnly(['coach', 'auto_shift'])
+            && (!('autoShift' in request.resource.data) || hasValidAutoShift(request.resource.data.autoShift));
+        }
       }
 
       match /activations/{revisionId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if hasValidExternalPlanActivation(userId, planId, revisionId);
       }
 
       match /placement/{placementId} {
-        allow read: if isOwner(userId);
-        allow create, update: if hasValidExternalPlanPlacement(userId)
+        allow read: if canRead(userId);
+        // Legacy overlay path: no current writer, so it gains no coach write.
+        allow create, update: if isOwner(userId)
+          && hasValidExternalPlanPlacement(userId)
           && placementId == 'current'
           && request.resource.data.planId == planId;
         allow delete: if isOwner(userId);
@@ -233,7 +252,7 @@
           && data.createdAt is string;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidIntentBlockHeader(userId) && request.resource.data.blockId == blockId;
       allow update: if hasValidIntentBlockHeader(userId)
         && keepsOwnership(userId)
@@ -243,7 +262,7 @@
       allow delete: if isOwner(userId);
 
       match /revisions/{revisionId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if isOwner(userId)
           && hasValidIntentBlockRevision(blockId, revisionId)
           && request.resource.data.userId == userId;
@@ -319,7 +338,7 @@
           && hasStringTimestamps(data);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidPlanBlock(userId);
       allow update: if hasValidPlanBlock(userId)
         && keepsOwnership(userId)

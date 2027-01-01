@@ -16,6 +16,7 @@ export const RULES_MODULES = [
   '08-outcomes-trials.rules',
   '09-nutrition-anthropometry.rules',
   '10-ledger-flags.rules',
+  '11-coaching.rules',
   '99-footer.rules',
 ];
 

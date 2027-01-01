@@ -32,6 +32,42 @@ service cloud.firestore {
         && request.resource.data.userId == resource.data.userId;
     }
 
+    // ADR-0055: the athlete's grant is the only source of coach authority, read at every check.
+    // A missing grant makes get() fail, which denies.
+    function coachGrantPath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/coach_grants/$(request.auth.uid);
+    }
+
+    function isActiveCoach(userId) {
+      return request.auth != null && get(coachGrantPath(userId)).data.status == 'active';
+    }
+
+    function canRead(userId) {
+      return isOwner(userId) || isActiveCoach(userId);
+    }
+
+    // True when this commit creates a coach_changes record for this coach, in one of `areas`,
+    // and points the grant at it. `!exists` means an older record can never cover a new write.
+    function isNewCoachChange(userId, changeId, areas) {
+      let path = /databases/$(database)/documents/users/$(userId)/coach_changes/$(changeId);
+      let change = getAfter(path).data;
+      return changeId is string
+        && changeId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && !exists(path)
+        && change.coachUid == request.auth.uid
+        && change.area in areas;
+    }
+
+    function canWrite(userId, areas) {
+      return isOwner(userId)
+        || (isActiveCoach(userId)
+          && isNewCoachChange(userId, getAfter(coachGrantPath(userId)).data.lastChangeId, areas));
+    }
+
+    function hasWritableUserId(userId, areas) {
+      return request.resource.data.userId == userId && canWrite(userId, areas);
+    }
+
     function isDateDocument(date) {
       return request.resource.data.date == date
         && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
