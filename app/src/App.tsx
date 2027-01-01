@@ -106,8 +106,8 @@ function App() {
       const runShift = async () => {
         applyShiftOutcome(await dailyShift.run(requestUserId, getLocalDateString(), late => {
           applyShiftOutcome(late);
-          // Home already opened with the stored dates, so it has to read the plan again.
-          setPlanEpoch(current => current + 1);
+          // Home already opened with the stored dates, so it has to read the plan again if they moved.
+          if (late.kind === 'shifted') setPlanEpoch(current => current + 1);
         }));
       };
       const [coachState] = await Promise.all([readHasCoach(requestUserId), runShift()]);

@@ -31,6 +31,9 @@ export async function assertNotStarted(transaction: Transaction, db: Firestore, 
     }));
 }
 
+/** Keeps a start fast: older revisions than these have long been replaced themselves. */
+const MAX_REVISIONS_BETWEEN = 10;
+
 /**
  * True when a newer revision of the plan already governs `date`, so this one is out of date.
  * Mirrors `resolveActivePlanState`: a newer revision whose own weeks do not include the date, or
@@ -39,10 +42,8 @@ export async function assertNotStarted(transaction: Transaction, db: Firestore, 
 async function isReplaced(transaction: Transaction, db: Firestore, userId: string,
     { planId, revision }: { planId: string; revision: number }, date: string): Promise<boolean> {
     const plan = ['users', userId, 'external_plans', planId] as const;
-    const [header, next, own] = await Promise.all([
+    const [header, own] = await Promise.all([
         transaction.get(doc(db, ...plan)),
-        // The newest revision may start later than the one after this.
-        transaction.get(doc(db, ...plan, 'activations', String(revision + 1))),
         transaction.get(doc(db, ...plan, 'activations', String(revision))),
     ]);
     const ownFrom: string = own.exists() ? own.data().effectiveFrom : '';
@@ -52,9 +53,15 @@ async function isReplaced(transaction: Transaction, db: Firestore, userId: strin
     const latest = header.data();
     if (!latest || latest.revision <= revision) return false;
     if (isInEffect(latest.supersededFrom ?? latest.startDate) && covers(latest)) return true;
-    if (latest.revision === revision + 1 || !next.exists() || !isInEffect(next.data().effectiveFrom)) return false;
-    const nextPlan = await transaction.get(doc(db, ...plan, 'revisions', String(revision + 1)));
-    return nextPlan.exists() && covers(nextPlan.data());
+    // The newest revision may start later, while one between the two governs this date.
+    const between = Array.from({ length: latest.revision - revision - 1 }, (_, index) => revision + 1 + index).slice(-MAX_REVISIONS_BETWEEN);
+    const inCharge = await Promise.all(between.map(async number => {
+        const activation = await transaction.get(doc(db, ...plan, 'activations', String(number)));
+        if (!activation.exists() || !isInEffect(activation.data().effectiveFrom)) return false;
+        const content = await transaction.get(doc(db, ...plan, 'revisions', String(number)));
+        return content.exists() && covers(content.data());
+    }));
+    return inCharge.includes(true);
 }
 
 /**

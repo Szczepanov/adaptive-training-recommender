@@ -457,6 +457,17 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             await expect(athlete.start('a', plus(MON, 7))).rejects.toMatchObject({ name: 'SessionMovedError' });
         });
 
+        it('finds the version in charge among several newer ones', async () => {
+            const athlete = await athleteWith(threeSessions(), false);
+            const nextWeek = plus(MON, 7);
+            for (const [revision, startDate] of [[2, nextWeek], [3, MON], [4, nextWeek]] as const) {
+                expect((await athlete.externalPlanService.import(ATHLETE, { ...threeSessions(), revision, startDate }, MON)).status).toBe('AVAILABLE');
+            }
+            expect((await athlete.active(MON)).plan.revision).toBe(3);
+            await expect(athlete.start('a', MON)).rejects.toMatchObject({ name: 'SessionMovedError' });
+            await expect(athlete.start('a', MON, { revision: 3 })).resolves.toBe(`exec-a-${MON}`);
+        });
+
         it('a shorter version that has ended gives the plan back to the longer one', async () => {
             const athlete = await athleteWith(executablePlan([executableSession('a', 1, 'monday'), executableSession('late', 3, 'monday')]), false);
             const short = executablePlan([executableSession('a', 1, 'monday')], { revision: 2, weekCount: 1 });
