@@ -272,6 +272,13 @@ there. Reconsider them only after every live occurrence-backed launch path that 
 stronger lifecycle has an equivalent atomic claim/rollback contract; tightening them earlier
 would regress compatibility paths rather than strengthen H4.
 
+Each claim attempt stores a unique `claimId` on its `daily_ledgers` reservation row. An error
+after the claim write was attempted does not prove a refusal: when the reply is lost, a resent
+commit is denied by the revision rule although the first copy was saved. `claimIntradayMemberLaunch`
+therefore reads both documents back and continues only if the running claim carries its own
+`claimId`; otherwise it refuses as before. If the read-back itself fails, the start is refused and
+a claim that was saved stays active. Releasing a claim removes the id.
+
 PR 2 also treats an explicitly supplied occurrence id as evidence, not as a trusted string:
 `prepareExternalPlanSessionLaunch` resolves it and verifies user/date (when supplied) plus the
 full `(planId, revision, sessionId, contentHash)` source identity before binding it to a
