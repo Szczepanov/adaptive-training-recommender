@@ -214,8 +214,15 @@
               && isBoundedString(shift.eventId, 64);
           }
 
+          // A coach writes this only with the dates it describes, so it cannot be rewritten on its own.
+          function isWrittenWithOverlay() {
+            let overlay = /databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement/current;
+            return !exists(overlay) || get(overlay).data.updatedAt != request.resource.data.placementUpdatedAt;
+          }
+
           allow read: if canRead(userId);
           allow create, update: if hasWritableUserId(userId, ['plan', 'schedule'])
+            && (isOwner(userId) || isWrittenWithOverlay())
             && request.resource.data.keys().hasOnly(['userId', 'planId', 'revision', 'placementUpdatedAt', 'setBy', 'autoShift'])
             && request.resource.data.keys().hasAll(['userId', 'planId', 'revision', 'placementUpdatedAt', 'setBy'])
             && request.resource.data.planId == planId

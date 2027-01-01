@@ -369,6 +369,7 @@ export class TrainingSettingsService {
             if (!snapshot.exists() || parseTrainingSettings(snapshot.data(), userId)) return;
             transaction.set(ref, recoverSettings(userId, snapshot.data()));
         });
+        releaseRetainedReads();
     }
 
     async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate, context?: CoachWriteContext): Promise<TrainingSettings> {

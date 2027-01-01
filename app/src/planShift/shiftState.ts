@@ -93,9 +93,13 @@ async function effectiveRange(userId: string, active: ActiveExternalPlan, today:
     const otherStarts: string[] = [];
     let from = header.supersededFrom ?? header.startDate;
     for (const other of others) {
-        // Only a plan imported later wins the dates both cover.
-        if (other.status !== 'AVAILABLE' || other.data.importedAt <= header.importedAt) continue;
+        if (other.status !== 'AVAILABLE') continue;
         const start = startOf(other.data);
+        // The newest import wins the dates both cover, but running late must not hide a plan that follows.
+        if (other.data.importedAt <= header.importedAt) {
+            if (start > planEndDate(active.plan)) otherStarts.push(start);
+            continue;
+        }
         const end = planEndDate(other.data);
         if (start > today) otherStarts.push(start);
         else if (end < today && end >= from) from = addDaysToLocalDateString(end, 1);

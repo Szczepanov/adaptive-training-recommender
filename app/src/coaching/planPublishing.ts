@@ -33,6 +33,8 @@ export interface EditablePlan {
     leftBehind: readonly string[];
     /** Titles of sessions that had no free day in their week, so they are not in this draft. */
     unplaced: readonly string[];
+    /** When a different plan takes over. Publishing this one replaces it on any day both cover. */
+    otherPlanFrom: string | null;
 }
 
 export type OpenPlanResult = { kind: 'ready'; draft: EditablePlan } | { kind: 'no_plan' } | { kind: 'incomplete' };
@@ -88,6 +90,7 @@ export async function openPlanForEditing(athleteId: string, today: string, optio
         openedOn: today, effectiveFrom, locked, completed,
         laidOut: missed.filter(isLaidOut), leftBehind: missed.filter(id => !isLaidOut(id) && !isDropped(id)),
         unplaced: active.plan.sessions.filter(session => !active.placed.some(item => item.session.id === session.id)).map(session => session.title),
+        otherPlanFrom: state.otherPlanFrom,
     } };
 }
 
@@ -105,7 +108,7 @@ export async function openNewPlan(athleteId: string, today: string, plan: Extern
     if (!started) throw new Error('Today’s training could not be read');
     const earliest = started.length > 0 ? tomorrow(today) : today;
     return { plan, base: null, openedOn: today, effectiveFrom: plan.startDate > earliest ? plan.startDate : earliest,
-        locked: new Set(), completed: new Set(), laidOut: [], leftBehind: [], unplaced: [] };
+        locked: new Set(), completed: new Set(), laidOut: [], leftBehind: [], unplaced: [], otherPlanFrom: null };
 }
 
 type StartSlots = Awaited<ReturnType<typeof openSessionSlots>>;

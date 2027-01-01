@@ -595,6 +595,7 @@ export class ExternalPlanService {
      */
     async removePlan(userId: string, planId: string): Promise<void> {
         await runTransaction(getDb(), async transaction => { transaction.delete(this.headerRef(userId, planId)); });
+        releaseRetainedReads();
     }
 
     /** Re-validates on read. A revision that no longer satisfies the contract -- because

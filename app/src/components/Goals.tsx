@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { goalService } from '../services/goalService';
-import { preferencesService } from '../services/preferencesService';
+import { isReadableProfile, preferencesService } from '../services/preferencesService';
 import { trainingIntentProfileService } from '../services/trainingIntentProfileService';
 import { metricObservationService } from '../services/metricObservationService';
 import { assessmentAttemptService } from '../services/assessmentAttemptService';
@@ -143,7 +143,7 @@ export function Goals({ userId, coach }: GoalsProps) {
   useEffect(() => {
     let cancelled = false;
     preferencesService.getPreferences(userId)
-      .then(prefs => { if (!cancelled) setPerformanceProfile(prefs?.performanceProfile ?? null); })
+      .then(prefs => { if (!cancelled) setPerformanceProfile(prefs && isReadableProfile(prefs) ? prefs.performanceProfile ?? null : null); })
       .catch(err => {
         accessErrorRef.current?.(err);
         if (!cancelled) setPerformanceProfile(null);

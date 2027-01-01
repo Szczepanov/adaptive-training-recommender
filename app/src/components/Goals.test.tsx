@@ -13,7 +13,8 @@ vi.mock('../services/goalService', () => ({
         deleteGoal: mocks.remove, createGoal: vi.fn(), reactivateGoal: vi.fn(),
     },
 }));
-vi.mock('../services/preferencesService', () => ({ preferencesService: { getPreferences: mocks.prefs } }));
+vi.mock('../firebase', () => ({ getDb: () => ({}) }));
+vi.mock('../services/preferencesService', async original => ({ ...await original<typeof import('../services/preferencesService')>(), preferencesService: { getPreferences: mocks.prefs } }));
 vi.mock('../services/trainingIntentProfileService', () => ({ trainingIntentProfileService: { getProfileState: mocks.intent } }));
 vi.mock('../services/metricObservationService', () => ({ metricObservationService: {} }));
 vi.mock('../services/assessmentAttemptService', () => ({ assessmentAttemptService: {} }));
@@ -58,6 +59,15 @@ describe('Goals', () => {
         await screen.click('Delete');
         expect(mocks.remove.mock.calls).toEqual([['athlete-1', 'bad-1']]);
         expect(screen.text()).not.toContain('cannot be read');
+    });
+
+    it('leaves out maxes it cannot read instead of failing', async () => {
+        mocks.list.mockResolvedValue([{ ...goal('active'), performanceTarget: { kind: 'performance_metric', metricId: 'strength_1rm_kg',
+            subjectRef: { kind: 'exercise', exerciseId: 'conventional_deadlift' }, targetValue: 220 } }]);
+        mocks.prefs.mockResolvedValue({ userId: 'athlete-1', performanceProfile: { strength: { estimated1RmKg: { conventional_deadlift: 'junk' } } } });
+        const screen = await coachMount(<Goals userId="athlete-1" coach={coach} />);
+        expect(screen.text()).toContain('Squat goal');
+        expect(screen.text()).not.toContain('junk');
     });
 
     it('does not look for unreadable goals as a coach', async () => {

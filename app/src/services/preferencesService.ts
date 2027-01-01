@@ -215,6 +215,7 @@ export class PreferencesService {
             }, {});
             transaction.update(docRef, { performanceProfile, updatedAt: new Date().toISOString() });
         });
+        releaseRetainedReads();
     }
 
     /**

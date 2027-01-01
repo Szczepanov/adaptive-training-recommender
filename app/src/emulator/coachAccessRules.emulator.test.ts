@@ -385,6 +385,7 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             await assertFails(move('m2', { autoShift: { missedSince: '2027-01-04', shiftedOn: '2027-01-05', eventId: 'e1' } }));
             await assertFails(move('m2b', { setBy: {} }));
             await assertSucceeds(move('m3', {}));
+            await assertFails(coachCommit('schedule', 'm3b', (b, db) => b.set(doc(db, `${revisionPath(1)}/placement_meta/current`), meta(1, { setBy: {} }))));
             // The same time stamp would hide the change from a screen that is already open.
             await assertFails(coachCommit('schedule', 'm4', (b, db) => b.set(doc(db, `${revisionPath(1)}/placement/current`), overlay(1, 2))));
         });

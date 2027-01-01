@@ -479,6 +479,10 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             expect(opened.draft.leftBehind).toEqual(['a', 'b']);
             await publishPlan(ATHLETE, sunday, opened.draft, coach.coach('plan'));
             expect((await coach.active(nextMonday)).plan.planId).toBe('next-block');
+
+            // This plan is now the newest import; the one that follows it is still protected.
+            const again = await openPlanForEditing(ATHLETE, sunday);
+            expect(again).toMatchObject({ kind: 'ready', draft: { otherPlanFrom: nextMonday, plan: { weekCount: 1 } } });
         });
 
         it('refuses a draft opened yesterday and one that no longer validates', async () => {

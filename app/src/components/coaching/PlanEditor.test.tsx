@@ -58,6 +58,12 @@ describe('PlanEditor', () => {
         expect(render(syntheticDraft({ unplaced: ['Synthetic row'] }))).toContain('not in this version: Synthetic row');
     });
 
+    it('warns only when publishing would replace a different plan', () => {
+        const { startDate } = syntheticDraft().plan;
+        expect(render(syntheticDraft({ otherPlanFrom: startDate }))).toContain(`Another plan starts on ${startDate}`);
+        expect(render(syntheticDraft({ otherPlanFrom: '2099-01-01' }))).not.toContain('Another plan starts');
+    });
+
     it('disables publishing while offline', () => {
         vi.stubGlobal('navigator', { onLine: false });
         const html = render(syntheticDraft());

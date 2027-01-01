@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addSession, canAddWeek, copySession, emptyPlan, moveSession, removeSession, sessionDate, updateSession } from '../../coaching/planDraft';
 import { openNewPlan, type EditablePlan } from '../../coaching/planPublishing';
 import { PlanRebaseError } from '../../planShift/rebasePlan';
+import { planEndDate } from '../../services/activeExternalPlanService';
 import { getLocalDateString } from '../../utils/localDate';
 import type { ExternalPlanSessionV6, ExternalTrainingPlanV6 } from '../../sessions/externalPlanV6';
 import { CoachConfirmDialog } from './CoachConfirmDialog';
@@ -134,6 +135,11 @@ export function PlanEditor({ athleteId, coachUid, today, initialDraft, onPublish
             {draft.leftBehind.length > 0 && (
                 <p className="plan-panel plan-warning" role="alert">
                     Missed sessions still on a past date: {titlesOf(draft.leftBehind)}. Move or remove them, or they will not be shown again.
+                </p>
+            )}
+            {draft.otherPlanFrom && draft.otherPlanFrom <= planEndDate(plan) && (
+                <p className="plan-panel plan-warning" role="alert">
+                    Another plan starts on {draft.otherPlanFrom}. Publishing this one replaces it up to {planEndDate(plan)}.
                 </p>
             )}
             {draft.unplaced.length > 0 && (

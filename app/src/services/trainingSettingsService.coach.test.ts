@@ -38,6 +38,7 @@ describe('resetUnreadableSettings', () => {
         const injuries = [{ id: 'i1', severity: 'monitor', region: 'knee', createdAt: '2026-12-01' }];
         firestore.transaction.get.mockResolvedValue(snap({ ...stored, equipment: 'junk', injuries, recoveryBootstrapDate: '2026-12-10' }));
         await service.resetUnreadableSettings('athlete');
+        expect(release).toHaveBeenCalled();
         expect(firestore.transaction.set).toHaveBeenCalledTimes(1);
         expect(firestore.transaction.set.mock.calls[0][1]).toMatchObject({
             createdAt: stored.createdAt, equipment: stored.equipment, injuries, recoveryBootstrapDate: '2026-12-10',
