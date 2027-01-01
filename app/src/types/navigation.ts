@@ -1,4 +1,4 @@
-export type Screen = 'home' | 'checkin' | 'goals' | 'constraints' | 'preferences' | 'data' | 'plan' | 'brief' | 'sessions' | 'testing';
+export type Screen = 'home' | 'checkin' | 'goals' | 'constraints' | 'preferences' | 'data' | 'plan' | 'brief' | 'sessions' | 'testing' | 'coach';
 
 /**
  * Canonical user-facing label per Screen value (#485).
@@ -19,4 +19,5 @@ export const SCREEN_LABELS: Record<Screen, string> = {
   brief: 'Export Context for AI',
   sessions: 'Sessions',
   testing: 'Testing',
+  coach: 'My athletes',
 };

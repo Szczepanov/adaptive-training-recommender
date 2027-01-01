@@ -233,6 +233,23 @@ app/src/sessions/
   loadDisplay.ts         # Human-readable, source-neutral load copy (never resolves to kg)
   stepDisplay.ts         # Athlete-facing step label fallback order (title -> exercise name -> id)
 
+app/src/coaching/
+  models.ts, validation.ts # ADR-0055: invites, grants, change records, coaching settings
+  coachWrite.ts           # Change record + grant pointer staged in the same commit as a coach write
+  inviteService.ts, grantService.ts, rosterService.ts, coachingSettingsService.ts
+  planDraft.ts            # Pure plan-draft edits (add/move/copy/remove, copy a week)
+  planPublishing.ts       # Opens a plan at its shown dates and publishes the next revision
+  athleteDay.ts           # Before Home composes: has a coach? run the shift once per day
+
+app/src/planShift/
+  planShift.ts            # Pure rule: which missed sessions move where, or why the plan pauses
+  rebasePlan.ts           # Shown dates written back as the next revision's authored dates
+  shiftState.ts           # Everything the rule decides from, read once
+  shiftEvidence.ts        # Started/completed sessions and unexplained activities
+  sessionStartGuard.ts    # A session start and a date change exclude each other
+  planShiftService.ts     # Run, undo, mark done, restart
+  placementMeta.ts        # Who set which date (placement_meta/current)
+
 app/src/responses/
   models.ts             # M5.1: SessionResponse linkage & non-tissue session facts (ADR-0023 D-MRESP)
   validation.ts         # Pure SessionResponse validator; self-contained, distinct lifecycle from sessions/

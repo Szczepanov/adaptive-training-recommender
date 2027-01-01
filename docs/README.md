@@ -353,6 +353,7 @@ Operational manuals and operational procedures:
 * [**Phase 9.0 Shadow Block Operations**](./ops/phase-9-shadow-block.md) — Privacy-preserving preflight, daily evidence capture, export, gate review, and 9.0.8 execution packet.
 * [**Firestore Rules Deployment**](./ops/firestore-rules-deployment.md) — Local repository-owned deployment, deployed-source drift checks, and ruleset rollback.
 * [**Frontend, Firestore Rules & Indexes Deployment**](./ops/frontend-deployment.md) — Manual and automated procedures for Firebase Hosting, Security Rules, and Firestore Index deployment.
+* [**Coach Onboarding**](./ops/coach-onboarding.md) — Releasing coach access, checking it with two test accounts, and inviting, setting up and removing an athlete.
 * [**Self-Service Garmin Accounts & Family Setup**](./ops/multi-user-family-setup.md) — Operational guide for onboarding multiple Garmin users, local token bootstrap, and family member mapping.
 * [**End-to-End Production Deployment**](./ops/production-deployment.md) — Full checklist and workflow for deploying backend Cloud Run jobs, Cloud Scheduler triggers, and frontend assets.
 

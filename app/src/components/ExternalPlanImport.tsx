@@ -21,18 +21,23 @@ import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
 import { unknownFieldWarnings } from '../sessions/externalPlanImportChecks';
 import { ImportFieldWarnings, ImportValidationErrors } from './ExternalPlanImportNotices';
 import { SessionDefinitionPreview } from './session/SessionDefinitionPreview';
+import { deniedError, isAccessError, OFFLINE_MESSAGE } from './coaching/PlanErrors';
+import { importForAthlete } from './coaching/PlanImport';
+import { useCoachOnline } from './coaching/CoachOnline';
 import './ExternalPlanImport.css';
 
 interface ExternalPlanImportProps {
     userId: string;
     onImported?: () => void;
     preferences?: Pick<UserPreferences, 'engineRecommendationsEnabled'> | null;
+    /** Set when a coach imports for an athlete (ADR-0055); `userId` is then the athlete. */
+    coach?: { coachUid: string; onAccessError?: (error: unknown) => void };
 }
 
 type Phase =
     | { kind: 'editing' }
     | { kind: 'invalid'; issues: { field: string; message: string }[] }
-    | { kind: 'previewing'; plan: ExternalTrainingPlan; previous: ExternalPlanHeader | null; fieldWarnings: string[] }
+    | { kind: 'previewing'; plan: ExternalTrainingPlan; previous: ExternalPlanHeader | null; fieldWarnings: string[]; notice?: string }
     | { kind: 'saving' }
     | { kind: 'saved'; plan: ExternalTrainingPlan; untagged: AnyExternalPlanSession[]; intentBlockResults: IntentBlockActivationResult[] }
     | { kind: 'failed'; message: string };
@@ -61,7 +66,10 @@ function parseJson(text: string): { value: unknown } | { error: string } {
  * a plan that previews cleanly is a plan that will adjudicate — there is no second, laxer
  * import path.
  */
-export function ExternalPlanImport({ userId, onImported, preferences }: ExternalPlanImportProps) {
+export function ExternalPlanImport({ userId, onImported, preferences, coach }: ExternalPlanImportProps) {
+    const isOnline = useCoachOnline();
+    const coachUid = coach?.coachUid;
+    const onAccessError = coach?.onAccessError;
     const [text, setText] = useState('');
     const [phase, setPhase] = useState<Phase>({ kind: 'editing' });
     const [objectiveEdits, setObjectiveEdits] = useState<Record<string, ObjectiveKey[]>>({});
@@ -76,7 +84,8 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
     const today = getLocalDateString();
 
     useEffect(() => {
-        if (preferences !== undefined) return;
+        // A coach cannot read the athlete's preferences for this; their plans run as authored.
+        if (coachUid || preferences !== undefined) return;
         let current = true;
         setPreferencesSettled(false);
         void loadPromptPlanningAuthorityMode(userId).then(mode => {
@@ -85,12 +94,12 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
             setPreferencesSettled(true);
         });
         return () => { current = false; };
-    }, [preferences, userId]);
+    }, [coachUid, preferences, userId]);
 
-    const planningAuthorityMode = preferences !== undefined
+    const planningAuthorityMode: PlanningAuthorityMode = coachUid ? 'ledger' : preferences !== undefined
         ? resolvePlanningAuthorityMode(preferences)
         : loadedMode ?? resolvePlanningAuthorityMode(null);
-    const promptReady = preferences !== undefined || preferencesSettled;
+    const promptReady = Boolean(coachUid) || preferences !== undefined || preferencesSettled;
     const promptTemplate = useMemo(
         () => buildAiPromptTemplate(planningAuthorityMode),
         [planningAuthorityMode],
@@ -124,6 +133,7 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
         }
         const existing = await externalPlanService.getHeaderState(userId, result.data.planId);
         if (existing.status !== 'AVAILABLE' && existing.status !== 'MISSING') {
+            if (existing.status === 'UNAVAILABLE' && !existing.retryable) onAccessError?.(deniedError());
             setPhase({ kind: 'failed', message: 'Could not verify the stored plan history. Nothing was stored; retry after storage is available.' });
             return;
         }
@@ -133,19 +143,39 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
             previous: existing.status === 'AVAILABLE' ? existing.data : null,
             fieldWarnings: unknownFieldWarnings(parsed.value),
         });
-    }, [text, userId]);
+    }, [onAccessError, text, userId]);
 
     const previousRevision = usePreviousRevision(userId, phase);
     const previousPlan = previousRevision.plan;
 
-    const confirmImport = useCallback(async (plan: ExternalTrainingPlan, effectiveDate: string) => {
+    const confirmImport = useCallback(async (preview: Extract<Phase, { kind: 'previewing' }>, effectiveDate: string) => {
+        const { plan } = preview;
         setPhase({ kind: 'saving' });
-        const result = await externalPlanService.import(userId, plan, effectiveDate);
+        let result: Awaited<ReturnType<typeof externalPlanService.import>>;
+        if (coachUid) {
+            try {
+                const outcome = await importForAthlete(userId, getLocalDateString(), plan, effectiveDate, coachUid);
+                if (outcome.kind === 'started') {
+                    setEffectiveFrom(outcome.effectiveFrom);
+                    setPhase({ ...preview, notice: `The athlete already started something today, so the new plan can start on ${outcome.effectiveFrom}. Check it and import again.` });
+                    return;
+                }
+                result = outcome.result;
+            } catch (error: unknown) {
+                if (isAccessError(error)) onAccessError?.(error);
+                setPhase({ kind: 'failed', message: 'Could not import the plan. Try again.' });
+                return;
+            }
+            if (result.status === 'UNAVAILABLE' && !result.retryable) onAccessError?.(deniedError());
+        } else {
+            result = await externalPlanService.import(userId, plan, effectiveDate);
+        }
         if (result.status === 'AVAILABLE') {
             // v5's intentBlocks are materialized as real IntentBlocks only after the plan
             // revision itself is safely stored -- never before, since a failed plan import
             // must not leave orphaned intent blocks sourced from a plan that was never saved.
-            const intentBlockResults = 'intentBlocks' in plan ? await activateIntentBlocksFromPlan(userId, plan) : [];
+            // A coach stores them with the revision but never activates them.
+            const intentBlockResults = !coachUid && 'intentBlocks' in plan ? await activateIntentBlocksFromPlan(userId, plan) : [];
             setPhase({
                 kind: 'saved',
                 plan,
@@ -164,7 +194,7 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
                 ? `Rejected: ${result.issues.map(issue => `${issue.field ?? 'plan'} (${issue.code})`).join(', ')}`
                 : `Could not reach storage${errorDetail ? `: ${errorDetail}` : ''}. Nothing was written; try again.`,
         });
-    }, [userId, onImported, previousPlan]);
+    }, [userId, onImported, previousPlan, coachUid, onAccessError]);
 
     useEffect(() => {
         if (phase.kind !== 'previewing') {
@@ -254,6 +284,10 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
                     <p className="external-import-failed">{phase.message}</p>
                 )}
 
+                {phase.kind === 'previewing' && phase.notice && (
+                    <p className="external-import-blocked" role="alert">{phase.notice}</p>
+                )}
+
                 {phase.kind === 'previewing' && (
                     <PlanPreview
                         plan={phase.plan}
@@ -268,7 +302,9 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
                         preflight={preflight}
                         preflightAcknowledged={preflightAcknowledged}
                         onPreflightAcknowledgementChange={setPreflightAcknowledged}
-                        onConfirm={() => confirmImport(phase.plan, effectiveFrom)}
+                        onConfirm={() => confirmImport(phase, effectiveFrom)}
+                        intentBlocksInactive={Boolean(coachUid)}
+                        saveDisabledReason={coachUid && !isOnline ? OFFLINE_MESSAGE : undefined}
                         onCancel={() => setPhase({ kind: 'editing' })}
                     />
                 )}
@@ -404,6 +440,9 @@ export interface PlanPreviewProps {
     onPreflightAcknowledgementChange?: (acknowledged: boolean) => void;
     onConfirm: () => void;
     onCancel: () => void;
+    /** A coach import: intent blocks are stored with the revision but not activated. */
+    intentBlocksInactive?: boolean;
+    saveDisabledReason?: string;
 }
 
 /** Exported (not just used internally) so the acknowledgement-gating behavior is directly
@@ -412,7 +451,7 @@ export function PlanPreview({
     plan, previous, previousPlan = null, diff, previousRevisionReady = true, onConfirm, onCancel,
     today = getLocalDateString(), effectiveFrom = today, onEffectiveFromChange = () => {},
     preflight = { status: 'ready', findings: [] }, preflightAcknowledged = false,
-    onPreflightAcknowledgementChange = () => {}, fieldWarnings = [],
+    onPreflightAcknowledgementChange = () => {}, fieldWarnings = [], intentBlocksInactive = false, saveDisabledReason,
 }: PlanPreviewProps) {
     const notNewer = previous !== null && plan.revision <= previous.revision;
 
@@ -534,7 +573,7 @@ export function PlanPreview({
 
             {'intentBlocks' in plan && plan.intentBlocks && plan.intentBlocks.length > 0 && (
                 <div className="external-import-diff">
-                    <h5>Intent blocks this import will author</h5>
+                    <h5>{intentBlocksInactive ? 'Intent blocks: stored with the plan, not activated' : 'Intent blocks this import will author'}</h5>
                     <ul>
                         {plan.intentBlocks.map(block => (
                             <li key={block.id}>
@@ -585,12 +624,14 @@ export function PlanPreview({
                 </label>
             )}
 
+            {saveDisabledReason && <p className="external-import-blocked" role="status">{saveDisabledReason}</p>}
+
             <div className="external-import-actions">
                 <button
                     type="button"
                     className="external-import-primary"
                     onClick={onConfirm}
-                        disabled={notNewer || blockedByUnreviewedChanges || !effectiveFrom || effectiveFrom < today}
+                        disabled={notNewer || blockedByUnreviewedChanges || !effectiveFrom || effectiveFrom < today || Boolean(saveDisabledReason)}
                 >
                     Import this plan
                 </button>

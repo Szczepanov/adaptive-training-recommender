@@ -286,6 +286,8 @@ stay compact enough to survive conservative client instruction budgets.
 | Ledger record types (snapshots, check-ins, injuries, activities, strength logs, settings), shared training, capability, goal-target and session vocabulary; must not import `engine/` | `app/src/ledger/` |
 | Derived metrics and D-FLAGS evaluators extracted from the engine (health anomaly, illness-risk symptom, recovery-beyond-baseline and injury-constraint-touches-session flags; source-specific and subjective baselines; performed-training facts and provider-evidence classifiers; capability-exposure fact derivation; D−1 activity-step and ambient-step deduction; goal progress, metric math, feasibility and performance-target policy); must not import `engine/` | `app/src/derived/` |
 | Source-neutral sessions / execution | `app/src/sessions/` |
+| Coach access: invites, grants, change records, roster, plan drafts and publishing (ADR-0055) | `app/src/coaching/`, `app/src/components/coaching/` |
+| Automatic plan shift: pure rule, evidence, start guard, placement metadata (ADR-0055) | `app/src/planShift/` |
 | Session responses and outcome interpretation | `app/src/responses/`, `app/src/outcomes/` |
 | Canonical observations / testing | `app/src/observations/` |
 | Source-neutral concentric rep segmentation / rule identities | `app/src/observations/concentricSegmentation.ts` |

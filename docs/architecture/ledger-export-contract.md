@@ -263,7 +263,10 @@ degrades), using that range's fixed activities. Each date comes from the plan th
 One row per placed session of any status (id `<planId>@<revision>:<sessionId>`) and one per
 authored rest day (`<planId>@<revision>/rest/<date>`, which no session id can match, session-only fields `not_applicable`).
 `changedByAthlete` is true only when a stored assignment exists for the session and is not
-`superseded` (an import writes those), and `invalid` when the overlay is unreadable. `prescription` is one plain-text line per exercise step (other steps appear only when they carry a
+`superseded` (an import writes those), and `invalid` when the overlay is unreadable. It is false for a session
+whose date was set by a coach or the automatic shift, as listed in `placement_meta/current` `setBy`
+([ADR-0055](../adr/0055-athlete-granted-coach-access.md)). Plans without that metadata export exactly as before; if it
+cannot be read, changed sessions report `invalid`. `prescription` is one plain-text line per exercise step (other steps appear only when they carry a
 note or stop condition), dosed by
 the session report's formatter (`completedWorkoutMarkdown.ts` `plannedDoseText`).
 

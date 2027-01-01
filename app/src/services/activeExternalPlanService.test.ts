@@ -170,6 +170,33 @@ describe('ActiveExternalPlanService', () => {
         expect(state.status).toBe('MISSING');
     });
 
+    describe('after the plan’s last week (ADR-0055)', () => {
+        const governs = async (date: string, placement?: Parameters<typeof stubPlans>[0]) => {
+            const plans = stubPlans(placement);
+            const state = await new ActiveExternalPlanService(plans).getActivePlanState('u1', date);
+            return { status: state.status, overlayReads: vi.mocked(plans.getPlacementState).mock.calls.length };
+        };
+        const movedTo = (date: string, status: 'moved' | 'dropped' = 'moved') =>
+            ({ placement: { status: 'AVAILABLE', data: placementDoc([{ sessionId: 'w1-easy', date, status }]), revision: 'x' } as never });
+
+        it('still governs while a moved session lies ahead, up to 14 days', async () => {
+            expect((await governs('2026-08-31', movedTo('2026-09-01'))).status).toBe('AVAILABLE');
+            expect((await governs('2026-09-13', movedTo('2026-09-13'))).status).toBe('AVAILABLE');
+            expect(await governs('2026-09-14', movedTo('2026-09-14'))).toEqual({ status: 'MISSING', overlayReads: 0 });
+        });
+
+        it('ends after its last session, and a dropped one does not extend it', async () => {
+            expect((await governs('2026-09-02', movedTo('2026-09-01'))).status).toBe('MISSING');
+            expect((await governs('2026-08-31', movedTo('2026-09-01', 'dropped'))).status).toBe('MISSING');
+        });
+
+        it('treats a missing or damaged overlay as an ended plan, but never an unreachable one', async () => {
+            expect((await governs('2026-08-31')).status).toBe('MISSING');
+            expect((await governs('2026-08-31', { placement: { status: 'INVALID', issues: [] } as never })).status).toBe('MISSING');
+            expect((await governs('2026-08-31', { placement: { status: 'UNAVAILABLE', operation: 'x', retryable: true } as never })).status).toBe('UNAVAILABLE');
+        });
+    });
+
     it('reports MISSING when the athlete has imported nothing', async () => {
         const plans = stubPlans({ ids: { status: 'AVAILABLE', data: [], revision: null } });
         expect((await new ActiveExternalPlanService(plans).getActivePlanState('u1', '2026-08-18')).status).toBe('MISSING');

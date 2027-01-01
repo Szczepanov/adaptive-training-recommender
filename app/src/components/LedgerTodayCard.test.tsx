@@ -190,6 +190,12 @@ describe('LedgerTodayCard', () => {
     expect(baseProps.onNavigate).toHaveBeenCalledWith('plan');
   });
 
+  it('never asks a coached athlete to import a plan', () => {
+    const html = renderHtml({ activeExternalPlan: null, sessions: [], hasCoach: true });
+    expect(html).toContain('Your coach will add your plan here');
+    expect(html).not.toContain('import one');
+  });
+
   it('does not claim a rest day when the plan has no rest entry for today', () => {
     const html = renderHtml({ date: '2026-11-12', sessions: [] });
     expect(html).toContain('Nothing scheduled today');

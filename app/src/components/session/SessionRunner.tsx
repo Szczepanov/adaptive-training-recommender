@@ -3,6 +3,7 @@ import type { RangeOrNumber, SessionDefinition, SessionEntry, SessionEntryPayloa
 import type { SessionStepSummary } from '../../workouts/strengthSessionEntry';
 import { projectSessionProgress } from '../../sessions/sessionProgressProjection';
 import { useSessionRunner } from '../../hooks/useSessionRunner';
+import { SessionMovedError } from '../../planShift/errors';
 import { OVERLOAD_HISTORY_WINDOW_DAYS, useOverloadHistory } from '../../hooks/useOverloadHistory';
 import {
     formatLastTimeComparison,
@@ -216,6 +217,8 @@ interface SessionRunnerProps {
         allowDuplicateCompleted?: boolean;
     };
     onInitialSessionHandled?: () => void;
+    /** ADR-0055: the launch was refused because this session now belongs to another date. */
+    onSessionMoved?: () => void;
     onImportSession?: () => void;
     onBuildSession?: (initialDefinition?: SessionDefinition) => void;
     onSessionStateChange?: (execution: SessionExecution | null) => void;
@@ -280,6 +283,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     userId,
     initialSession,
     onInitialSessionHandled,
+    onSessionMoved,
     onImportSession,
     onBuildSession,
     onSessionStateChange,
@@ -563,10 +567,16 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
             return;
         }
         runner.startSession(initialSession.definition, initialSession.binding.sessionSource, resolveInitialSessionStartOptions(initialSession))
-            .then(() => onInitialSessionHandled?.()).catch(() => {
+            .then(() => onInitialSessionHandled?.()).catch((error: unknown) => {
+            if (error instanceof SessionMovedError) {
+                // Retrying cannot succeed: the plan has to be reloaded first.
+                onInitialSessionHandled?.();
+                onSessionMoved?.();
+                return;
+            }
             initialLaunchAttempted.current = false;
         });
-    }, [initialSession, onInitialSessionHandled, runner, initialLaunch]);
+    }, [initialSession, onInitialSessionHandled, onSessionMoved, runner, initialLaunch]);
 
     const startSavedDefinition = async (header: SessionDefinitionHeader) => {
         if (launchBlocked) return;

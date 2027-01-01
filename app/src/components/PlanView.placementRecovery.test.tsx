@@ -78,6 +78,7 @@ vi.mock('./schedule/ScheduleWindowsCard', () => ({ ScheduleWindowsCard: () => nu
 vi.mock('./PlanAuthorityBanner', () => ({ PlanAuthorityBanner: () => null }));
 
 import { PlanView } from './PlanView';
+import { PlacementChangedError } from '../planShift/errors';
 import { ExternalPlanWeek } from './ExternalPlanWeek';
 import { PlacementOverlayRecoveryCard } from './PlacementOverlayRecoveryCard';
 
@@ -160,6 +161,17 @@ describe('PlanView placement overlay recovery (#1172)', () => {
         await (find(elements, ExternalPlanWeek)!.props.onChooseDate as (id: string, date: string) => Promise<void>)('w1-a', '2026-08-20');
         expect(mocks.savePlacement).toHaveBeenCalledWith('athlete-a', { planId: 'autumn-block', revision: 2,
             assignments: [{ sessionId: 'w1-a', date: '2026-08-20', status: 'moved' }] });
+    });
+
+    it('reloads instead of overwriting when the dates changed after the screen loaded (ADR-0055)', async () => {
+        mocks.activePlan.mockResolvedValue(active({ placement: { assignments: [], updatedAt: 'seen' } }));
+        const elements = await mount();
+        const loads = mocks.activePlan.mock.calls.length;
+        mocks.savePlacement.mockRejectedValueOnce(new PlacementChangedError());
+        await (find(elements, ExternalPlanWeek)!.props.onChooseDate as (id: string, date: string) => Promise<void>)('w1-a', '2026-08-20').catch(() => undefined);
+        expect(mocks.savePlacement).toHaveBeenCalledWith('athlete-a', expect.anything(), {}, { expectedUpdatedAt: 'seen' });
+        expect(mocks.activePlan.mock.calls.length).toBeGreaterThan(loads);
+        expect(find(render(), ExternalPlanWeek)?.props.writeError).toContain('Your plan just changed');
     });
 
     it('shows no warning for a readable overlay', async () => {

@@ -34,7 +34,7 @@ export type ShiftOutcome =
 
 /** A session the last shift treated as missed, for the "I did it" choice. */
 export interface ShiftedSession { sessionId: string; title: string; date: string }
-export interface ShiftNotice { missed: ShiftedSession[] }
+export interface ShiftNotice { id: string; missed: ShiftedSession[] }
 
 type Revision = Pick<ActiveExternalPlan, 'plan' | 'header'>;
 
@@ -55,6 +55,13 @@ async function startSlots(userId: string, { plan, header }: Revision, today: str
             [...new Set([date, today])].map(day => ({ sessionId, date: day, occurrenceId })));
     }));
     return slots.flat();
+}
+
+/** Start slots of every session still open today or earlier, for a change that replaces them all. */
+export function openSessionSlots(userId: string, active: ActiveExternalPlan, today: string): Promise<StartSlot[]> {
+    return startSlots(userId, active, today, active.placed
+        .filter(item => item.date <= today && (item.status === 'planned' || item.status === 'moved'))
+        .map(item => ({ sessionId: item.session.id, date: item.date })));
 }
 
 /**
@@ -87,7 +94,7 @@ interface ShiftRequest {
     userId: string;
     today: string;
     trainingDays: readonly ExternalWeekday[];
-    /** Sessions the athlete has said they did not do, although an activity exists on the date. */
+    /** `missedAnswerKey`s the athlete answered "no" to, although an activity exists on the date. */
     notDone?: ReadonlySet<string>;
     startOn?: string;
     writer: (missedSince: string) => Pick<PlacementSaveOptions, 'origin' | 'coach' | 'autoShift'>;
@@ -172,7 +179,7 @@ async function getShiftNotice(userId: string, active: ActiveExternalPlan, today:
     if (!meta?.autoShift || getDayDiff(today, meta.autoShift.shiftedOn) >= LONG_GAP_DAYS) return null;
     const event = await shiftEvent(userId, meta);
     const missed = event ? missedInShift(event, meta.autoShift.shiftedOn) : [];
-    return missed.length > 0 ? { missed: missed.map(item => ({ ...item, title: titleOf(active, item.sessionId) })) } : null;
+    return missed.length > 0 ? { id: meta.autoShift.eventId, missed: missed.map(item => ({ ...item, title: titleOf(active, item.sessionId) })) } : null;
 }
 
 /**

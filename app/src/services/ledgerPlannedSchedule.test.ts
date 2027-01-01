@@ -196,6 +196,26 @@ describe('readPlannedSchedule', () => {
         ]);
     });
 
+    it('does not count dates set by a coach or the automatic shift as the athlete’s own change (ADR-0055)', async () => {
+        reads.placement.mockResolvedValue(available({ planId: 'plan-1', revision: 1, assignments: [
+            { sessionId: 's-today', date: '2026-11-22', status: 'moved' },
+            { sessionId: 's-next', date: '2026-11-25', status: 'moved' },
+            { sessionId: 's-late', date: '2026-12-04', status: 'moved' },
+        ] }));
+        reads.meta.mockResolvedValue({ setBy: { 's-today': 'auto_shift', 's-next': 'coach' } });
+        const changed = (await read()).data.flatMap(row => (row.kind === 'session' ? [[row.sessionId, row.changedByAthlete]] : []));
+        expect(changed).toEqual([['s-today', false], ['s-next', false], ['s-late', true]]);
+    });
+
+    it('leaves who changed a session unknown when that record cannot be read', async () => {
+        reads.placement.mockResolvedValue(available({ planId: 'plan-1', revision: 1, assignments: [
+            { sessionId: 's-today', date: '2026-11-22', status: 'moved' }] }));
+        reads.meta.mockRejectedValue(new Error('unreadable'));
+        const rows = (await read()).data.flatMap(row => (row.kind === 'session' ? [row] : []));
+        expect(rows[0]).not.toHaveProperty('changedByAthlete');
+        expect(rows[1]).toMatchObject({ sessionId: 's-next', changedByAthlete: false });
+    });
+
     it('follows the governing plan per date when a newer plan overlaps', async () => {
         const newer = { ...basePlan, planId: 'plan-2', startDate: '2026-11-23', weekCount: 1, restDays: [],
             sessions: [session('n-1', 1, 'wednesday')] };

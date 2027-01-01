@@ -84,6 +84,11 @@ export const DRAWER_GROUPS: readonly DrawerGroup[] = [
         icon: '⚙️',
         description: 'Configure modalities & strain caps',
       },
+      {
+        screen: 'coach',
+        icon: '🤝',
+        description: 'Invite people you coach and manage their plans',
+      },
     ],
   },
   {

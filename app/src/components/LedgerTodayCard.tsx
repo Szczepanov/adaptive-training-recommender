@@ -78,6 +78,8 @@ export interface LedgerTodayCardProps {
   sessions: readonly PlacedSession[];
   todayCheckIn: DailySubjectiveCheckin | null;
   flags?: readonly FlagStripItem[];
+  /** A coach manages this plan, so an empty day must not ask the athlete to import one. */
+  hasCoach?: boolean;
   onNavigate: (screen: Screen) => void;
   onStartSession?: (binding: SessionReferenceBinding, options?: { allowDuplicateCompleted?: boolean }) => void | Promise<void>;
 }
@@ -89,6 +91,7 @@ export function LedgerTodayCard({
   sessions,
   todayCheckIn,
   flags,
+  hasCoach = false,
   onNavigate,
   onStartSession,
 }: LedgerTodayCardProps) {
@@ -171,6 +174,18 @@ export function LedgerTodayCard({
       : undefined,
     fallbackIllnessRisk: todayCheckIn ? evaluateIllnessRiskSymptom(todayCheckIn) : null,
   });
+
+  if (!activeExternalPlan && hasCoach) {
+    return (
+      <section className="dashboard-card ledger-today-card" aria-label="Today's training plan">
+        <div className="ledger-today-header">
+          <span className="ledger-today-kicker">Today</span>
+          <h2 className="ledger-today-heading">No plan yet</h2>
+        </div>
+        <p className="ledger-today-empty-copy">Your coach will add your plan here. You don&apos;t need to do anything.</p>
+      </section>
+    );
+  }
 
   if (!activeExternalPlan) {
     return (

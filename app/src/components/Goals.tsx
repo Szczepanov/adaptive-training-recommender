@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { goalService } from '../services/goalService';
 import { preferencesService } from '../services/preferencesService';
 import { trainingIntentProfileService } from '../services/trainingIntentProfileService';
@@ -30,6 +30,8 @@ import {
 } from '../derived/assessments/goalFeasibility';
 import type { AthletePerformanceProfile } from '../workouts/models';
 import { useOverlayDialog } from './useOverlayDialog';
+import { coachGoalActions, type CoachGoalsContext } from './coaching/CoachGoalActions';
+import { useCoachOnline } from './coaching/CoachOnline';
 import './overlayContract.css';
 import './Goals.css';
 
@@ -88,9 +90,11 @@ type GoalInput = Omit<UserGoal, 'userId' | 'createdAt' | 'updatedAt' | 'schemaVe
 
 interface GoalsProps {
   userId: string;
+  /** Set when a coach edits an athlete's goals (ADR-0055): no delete, attributed writes. */
+  coach?: CoachGoalsContext;
 }
 
-export function Goals({ userId }: GoalsProps) {
+export function Goals({ userId, coach }: GoalsProps) {
   const [goals, setGoals] = useState<UserGoalWithId[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -103,19 +107,30 @@ export function Goals({ userId }: GoalsProps) {
   const [performanceAttempts, setPerformanceAttempts] = useState<AssessmentAttempt[]>([]);
   const [performanceObservationState, setPerformanceObservationState] =
     useState<'not_needed' | 'loading' | 'available' | 'unavailable'>('not_needed');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const online = useCoachOnline();
+  const coachUid = coach?.coachUid;
+  const savingDisabled = !!coach && !online;
+  // Held in a ref so that a parent re-render never reloads the goals.
+  const accessErrorRef = useRef(coach?.onAccessError);
+  useEffect(() => { accessErrorRef.current = coach?.onAccessError; }, [coach?.onAccessError]);
+  const actions = useMemo(() => coachGoalActions(userId, coachUid), [userId, coachUid]);
 
   const loadGoals = useCallback(async () => {
     try {
       setLoading(true);
       const allGoals = await goalService.listGoals(userId);
       setGoals(allGoals);
+      setLoadFailed(false);
     } catch (err) {
-      console.error('Error loading goals:', err);
+      if (!coachUid) console.error('Error loading goals:', err);
+      accessErrorRef.current?.(err);
+      setLoadFailed(true);
       setError('Failed to load goals');
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, coachUid]);
 
   useEffect(() => {
     loadGoals();
@@ -125,64 +140,74 @@ export function Goals({ userId }: GoalsProps) {
     let cancelled = false;
     preferencesService.getPreferences(userId)
       .then(prefs => { if (!cancelled) setPerformanceProfile(prefs?.performanceProfile ?? null); })
-      .catch(() => { if (!cancelled) setPerformanceProfile(null); });
+      .catch(err => {
+        accessErrorRef.current?.(err);
+        if (!cancelled) setPerformanceProfile(null);
+      });
+    // `training_intent/profile` is readable by its owner only.
+    if (coachUid) return () => { cancelled = true; };
     trainingIntentProfileService.getProfileState(userId)
       .then(state => {
         if (!cancelled) setTrainingIntentProfile(state.status === 'AVAILABLE' ? state.data : null);
       })
       .catch(() => { if (!cancelled) setTrainingIntentProfile(null); });
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, coachUid]);
+
+  const reportFailure = (err: unknown, fallback: string) => {
+    accessErrorRef.current?.(err);
+    setError(getErrorMessage(err) || fallback);
+  };
 
   const handlePauseGoal = async (goalId: string) => {
     try {
       setError(null);
-      await goalService.pauseGoal(userId, goalId);
+      await actions.pause(goalId);
       await loadGoals();
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Failed to pause goal');
+      reportFailure(err, 'Failed to pause goal');
     }
   };
 
   const handleReactivateGoal = async (goalId: string) => {
     try {
       setError(null);
-      await goalService.reactivateGoal(userId, goalId);
+      await actions.reactivate(goalId);
       await loadGoals();
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Failed to reactivate goal');
+      reportFailure(err, 'Failed to reactivate goal');
     }
   };
 
   const handleAddGoal = async (goalData: GoalInput) => {
     try {
       setError(null);
-      await goalService.createGoal(userId, goalData);
+      await actions.create(goalData);
       await loadGoals();
       setShowAddModal(false);
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Failed to create goal');
+      reportFailure(err, 'Failed to create goal');
     }
   };
 
   const handleUpdateGoal = async (goalId: string, updates: Partial<UserGoal>) => {
     try {
       setError(null);
-      await goalService.updateGoal(userId, goalId, updates);
+      await actions.update(goalId, updates);
       await loadGoals();
       setEditingGoal(null);
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Failed to update goal');
+      reportFailure(err, 'Failed to update goal');
     }
   };
 
   const handleArchiveGoal = async (goalId: string) => {
     try {
       setError(null);
-      await goalService.archiveGoal(userId, goalId);
+      await actions.archive(goalId);
       await loadGoals();
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Failed to archive goal');
+      reportFailure(err, 'Failed to archive goal');
     }
   };
 
@@ -273,7 +298,8 @@ export function Goals({ userId }: GoalsProps) {
         setPerformanceObservationState('available');
       })
       .catch(error => {
-        console.error('Error loading performance observations for goals:', error);
+        if (!coachUid) console.error('Error loading performance observations for goals:', error);
+        accessErrorRef.current?.(error);
         if (!cancelled) {
           setPerformanceObservations([]);
           setPerformanceAttempts([]);
@@ -281,7 +307,7 @@ export function Goals({ userId }: GoalsProps) {
         }
       });
     return () => { cancelled = true; };
-  }, [userId, performanceObservationMetricIds, performanceAttemptProtocolIds]);
+  }, [userId, coachUid, performanceObservationMetricIds, performanceAttemptProtocolIds]);
 
   const filteredGoals = useMemo(() => goals.filter(goal => {
     if (filter === 'all') return true;
@@ -314,15 +340,28 @@ export function Goals({ userId }: GoalsProps) {
     );
   }
 
+  if (coach && loadFailed) {
+    return (
+      <div className="goals-container">
+        <h2>{SCREEN_LABELS.goals}</h2>
+        <p className="error-message" role="alert">{error}</p>
+        <button className="add-btn" onClick={() => { setError(null); void loadGoals(); }}>Retry goals</button>
+      </div>
+    );
+  }
+
+  const Heading = coach ? 'h2' : 'h1';
+
   return (
     <div className="goals-container">
       <div className="goals-header">
         <div>
-          <h1>{SCREEN_LABELS.goals}</h1>
+          <Heading>{SCREEN_LABELS.goals}</Heading>
           <p className="header-subtitle">Manage short-term targets, race milestones, and long-term athletic goals.</p>
         </div>
         <button
           className="add-btn"
+          disabled={savingDisabled}
           onClick={() => setShowAddModal(true)}
         >
           + Add Goal
@@ -355,6 +394,7 @@ export function Goals({ userId }: GoalsProps) {
           {error}
         </div>
       )}
+      {savingDisabled && <p role="status">You are offline. Saving is disabled.</p>}
 
       <div className={`goals-layout-grid ${focusEvent ? 'has-event-panel' : ''}`}>
         <div className="goals-content">
@@ -382,6 +422,7 @@ export function Goals({ userId }: GoalsProps) {
                     </h3>
                     <div className="goal-actions">
                       <button
+                        disabled={savingDisabled}
                         onClick={() => setEditingGoal(goal)}
                         className="action-btn edit"
                       >
@@ -390,12 +431,14 @@ export function Goals({ userId }: GoalsProps) {
                       {goal.status === 'active' ? (
                         <>
                           <button
+                            disabled={savingDisabled}
                             onClick={() => handlePauseGoal(goal.id)}
                             className="action-btn edit"
                           >
                             Pause
                           </button>
                           <button
+                            disabled={savingDisabled}
                             onClick={() => handleArchiveGoal(goal.id)}
                             className="action-btn archive"
                           >
@@ -405,19 +448,21 @@ export function Goals({ userId }: GoalsProps) {
                       ) : goal.status === 'paused' ? (
                         <>
                           <button
+                            disabled={savingDisabled}
                             onClick={() => handleReactivateGoal(goal.id)}
                             className="action-btn edit"
                           >
                             Reactivate
                           </button>
                           <button
+                            disabled={savingDisabled}
                             onClick={() => handleArchiveGoal(goal.id)}
                             className="action-btn archive"
                           >
                             Archive
                           </button>
                         </>
-                      ) : (
+                      ) : !coach && (
                         <button
                           onClick={() => handleDeleteGoal(goal.id)}
                           className="action-btn delete"
@@ -491,6 +536,7 @@ export function Goals({ userId }: GoalsProps) {
             <p>No goals yet</p>
             <button
               className="add-btn"
+              disabled={savingDisabled}
               onClick={() => setShowAddModal(true)}
             >
               Create your first goal

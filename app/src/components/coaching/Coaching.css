@@ -1,0 +1,25 @@
+.coach-screen { box-sizing: border-box; width: 100%; max-width: 60rem; margin: 0 auto; padding: 1rem 1rem 5rem; overflow-wrap: anywhere; }
+.coach-header, .coach-bar, .coach-actions, .coach-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.coach-tabs { margin: 0.75rem 0; }
+.coach-header { justify-content: space-between; }
+.coach-bar { position: sticky; top: 0; z-index: 10; padding: 0.5rem 0; background: var(--bg-color, #0f172a); border-bottom: 1px solid var(--border-color); }
+.coach-bar h1 { flex: 1 1 10rem; min-width: 0; margin: 0; font-size: 1.1rem; }
+.coach-card { margin: 0.75rem 0; padding: 1rem; border: 1px solid var(--border-color); border-radius: 12px; }
+.coach-roster, .coach-list { list-style: none; margin: 0; padding: 0; }
+.coach-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; }
+.coach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 0.5rem; }
+.coach-field { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.5rem 0; min-width: 0; }
+.coach-check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
+.coach-check input { width: 1.25rem; height: 1.25rem; flex: none; }
+.coach-screen input:not([type='checkbox']), .coach-screen select, .coach-screen textarea,
+.coach-dialog input, .coach-access input:not([type='checkbox']) { box-sizing: border-box; width: 100%; min-height: 44px; }
+.coach-button, .coach-tab { min-height: 44px; min-width: 44px; padding: 0.5rem 1rem; border: 1px solid var(--border-color); border-radius: 10px; background: transparent; color: var(--text-primary); cursor: pointer; }
+.coach-button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.coach-button.danger { border-color: #ef4444; }
+.coach-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.coach-tab[aria-selected='true'] { border-color: var(--accent-color); font-weight: 700; }
+.coach-button:focus-visible, .coach-tab:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.coach-error { color: #fca5a5; }
+.coach-sets { white-space: pre-wrap; font-size: 0.85rem; }
+.coach-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+.coach-dialog { width: min(100%, 28rem); padding: 1.25rem; border: 1px solid var(--border-color); border-radius: 16px; background: var(--bg-color, #0f172a); }

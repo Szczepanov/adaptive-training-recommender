@@ -4,7 +4,9 @@ const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([t
 let activeScrollLocks = 0;
 let previousBodyOverflow = '';
 let previousRootOverflow = '';
-const activeDialogs: symbol[] = [];
+/** `returnTo` lists where focus goes when the dialog closes: the first element still on the page. */
+interface ActiveDialog { returnTo: HTMLElement[] }
+const activeDialogs: ActiveDialog[] = [];
 
 /** Shared page scroll lock; a second open overlay cannot unlock the first one. */
 export function useOverlayScrollLock(open: boolean): void {
@@ -81,9 +83,8 @@ export function useOverlayDialog(
 
     useEffect(() => {
         if (!open) return;
-        const dialogId = Symbol('overlay dialog');
-        activeDialogs.push(dialogId);
-        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const dialog: ActiveDialog = { returnTo: document.activeElement instanceof HTMLElement ? [document.activeElement] : [] };
+        activeDialogs.push(dialog);
         const focusInitialControl = () => {
             const panel = panelRef.current;
             if (!panel) return;
@@ -93,17 +94,17 @@ export function useOverlayDialog(
             }
         };
         const frame = window.requestAnimationFrame(() => {
-            if (activeDialogs[activeDialogs.length - 1] !== dialogId) return;
+            if (activeDialogs[activeDialogs.length - 1] !== dialog) return;
             focusInitialControl();
         });
         const handleFocusIn = (event: FocusEvent) => {
-            if (activeDialogs[activeDialogs.length - 1] !== dialogId) return;
+            if (activeDialogs[activeDialogs.length - 1] !== dialog) return;
             const panel = panelRef.current;
             if (!panel || !(event.target instanceof Node) || panel.contains(event.target)) return;
             focusInitialControl();
         };
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (activeDialogs[activeDialogs.length - 1] !== dialogId || event.defaultPrevented) return;
+            if (activeDialogs[activeDialogs.length - 1] !== dialog || event.defaultPrevented) return;
             const panel = panelRef.current;
             if (!panel) return;
             if (event.key === 'Escape' && dismissRef.current) {
@@ -138,12 +139,13 @@ export function useOverlayDialog(
             window.cancelAnimationFrame(frame);
             document.removeEventListener('focusin', handleFocusIn);
             document.removeEventListener('keydown', handleKeyDown);
-            const index = activeDialogs.indexOf(dialogId);
+            const index = activeDialogs.indexOf(dialog);
             const wasTopmost = index !== -1 && index === activeDialogs.length - 1;
             if (index !== -1) activeDialogs.splice(index, 1);
-            if (wasTopmost && shouldRestoreFocusRef.current?.() !== false && previousFocus?.isConnected) {
-                previousFocus.focus();
-            }
+            if (shouldRestoreFocusRef.current?.() === false) return;
+            if (wasTopmost) dialog.returnTo.find(element => element.isConnected)?.focus();
+            // Closing together with the dialog above it: that one restores focus for both.
+            else activeDialogs[index]?.returnTo.push(...dialog.returnTo);
         };
     }, [open, panelRef, initialFocusSelector]);
 }

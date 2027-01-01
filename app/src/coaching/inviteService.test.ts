@@ -7,7 +7,7 @@ vi.mock('../firebase', () => ({ getDb: () => ({}) }));
 
 import { INVITE_LIFETIME_MS } from './models';
 import {
-    InviteError, acceptInvite, cancelInvite, createInvite, inviteStatus, inviteUrl, listInvitesForCoach, readInvite, readInviteCode,
+    InviteError, acceptInvite, cancelInvite, createInvite, inviteStatus, inviteUrl, listInvitesForCoach, readInvite, readInviteCode, withoutInvite,
 } from './inviteService';
 
 const CODE = 'a'.repeat(32);
@@ -160,4 +160,9 @@ describe('invite links', () => {
     it.each(['', '?invite=', '?invite=abc', `?invite=${'A'.repeat(32)}`, `?invite=${CODE}0`])('ignores %j', search => {
         expect(readInviteCode(search)).toBeNull();
     });
+});
+
+it('removes only the invite from the address', () => {
+    expect(withoutInvite({ pathname: '/', search: `?invite=${'a'.repeat(32)}&screen=plan`, hash: '#x' })).toBe('/?screen=plan#x');
+    expect(withoutInvite({ pathname: '/', search: `?invite=${'a'.repeat(32)}`, hash: '' })).toBe('/');
 });

@@ -9,6 +9,8 @@ import { GarminConnectionSection } from './GarminConnectionSection';
 import { GoogleHealthConnectionSection } from './GoogleHealthConnectionSection';
 import { HealthRunYogaPresetSection } from './HealthRunYogaPresetSection';
 import { OnboardingRelaunchSection } from './OnboardingRelaunchSection';
+import { SettingsDisclosure } from '../SettingsDisclosure';
+import { CoachAccessSection } from '../coaching/CoachAccessSection';
 import type { Screen } from '../../types/navigation';
 import '../Preferences.css';
 import './CoachPreferencesDisclosure.css';
@@ -88,6 +90,10 @@ export function Preferences({ userId, onNavigate }: PreferencesProps) {
         />
 
         <OnboardingRelaunchSection userId={userId} disabled={hasChanges} />
+
+        <SettingsDisclosure title="Coach" titleId="preferences-coach-title">
+          <CoachAccessSection userId={userId} />
+        </SettingsDisclosure>
 
         <TrainingPlanSection
           trainingIntentProfile={trainingIntentProfile}

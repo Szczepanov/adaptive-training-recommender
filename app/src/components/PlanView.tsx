@@ -10,6 +10,7 @@ import {
   type ActiveExternalPlan,
   type GovernedPlanDay,
 } from '../services/activeExternalPlanService';
+import { PlacementChangedError } from '../planShift/errors';
 import { externalPlanService } from '../services/externalPlanService';
 import { fixedActivityService } from '../services/fixedActivityService';
 import { planBlockService } from '../services/planBlockService';
@@ -478,12 +479,19 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
       if (!activePlan) return;
       setWriteError(null);
       try {
-        await externalPlanService.savePlacement(userId, {
-          planId: activePlan.plan.planId,
-          revision: activePlan.plan.revision,
-          assignments,
-        });
+        const change = { planId: activePlan.plan.planId, revision: activePlan.plan.revision, assignments };
+        // An unreadable overlay has no version to compare; resetting it replaces whatever is there.
+        await (activePlan.placementOverlayInvalid
+          ? externalPlanService.savePlacement(userId, change)
+          : externalPlanService.savePlacement(userId, change, {}, { expectedUpdatedAt: activePlan.placement?.updatedAt ?? null }));
       } catch (err) {
+        if (err instanceof PlacementChangedError) {
+          // The automatic shift or a coach changed the dates since this screen loaded.
+          await loadPlanData();
+          onPlanChanged?.();
+          setWriteError('Your plan just changed. Check the new dates and try again.');
+          throw err;
+        }
         console.error('Failed to save external plan placement:', err);
         // A caller with its own error surface (the overlay reset card) reports the failure once.
         if (reportError) setWriteError('That change could not be saved. Check your connection and try again.');

@@ -27,6 +27,9 @@ export type ShiftStateRead =
     /** Something could not be read: nothing may move. */
     | { kind: 'incomplete' };
 
+/** Identifies one "Did you do it?" answer: the same session missed on a new date is asked again. */
+export const missedAnswerKey = (sessionId: string, date: string): string => `${sessionId}@${date}`;
+
 const INCOMPLETE = { kind: 'incomplete' } as const;
 const valuesOf = <T>(state: DataState<T[]>): T[] | null =>
     state.status === 'AVAILABLE' ? state.data : state.status === 'MISSING' ? [] : null;
@@ -91,7 +94,7 @@ export async function readShiftState(userId: string, today: string,
         evidence, previousMissedSince: meta?.autoShift?.missedSince ?? null,
     };
     if (options.askAboutActivities !== false) {
-        const unanswered = missedSessions(input).filter(item => !options.notDone?.has(item.session.id));
+        const unanswered = missedSessions(input).filter(item => !options.notDone?.has(missedAnswerKey(item.session.id, item.date)));
         const unexplained = await unexplainedSessions(userId, unanswered);
         if (!unexplained) return INCOMPLETE;
         for (const sessionId of unexplained) evidence.set(sessionId, 'possible');

@@ -111,6 +111,9 @@ annotations intact; the original provider records are never rewritten.
 
 * During `CHECKING`, `LoginScreen` renders the authentication-checking state.
 * During `LOGIN`, `LoginScreen` renders the sign-in/create-account/reset/Garmin-auth UI.
+* With `?invite=<code>` in the address and a signed-in user, `AccountScopedApp` shows `InviteConsent`
+  instead of `App`. The code stays in the address through sign-in and sign-up, and is removed once the
+  invite is accepted or declined.
 * During `AUTHENTICATED`, `App` becomes available after the initial daily route is resolved.
 * `initializeUserData` runs in the background after an authenticated Firebase user is
   observed. It ensures default preferences exist and asks `trainingSettingsService` to
@@ -125,10 +128,14 @@ See `account-scoped-ui-state.md` for the invariant and regression scenario.
 
 ### Initial and daily auto-route
 
-`App.tsx` `loadDecisionInput` composes
+`App.tsx` `loadDecisionInput` first settles two things (`coaching/athleteDay.ts`): whether the
+account has an active coach, and the automatic plan shift (see
+[Coaching and the automatic shift](#11-coaching-and-the-automatic-shift)). It then composes
 `decisionComposer.composeDailyDecisionInput(userId)` and chooses the first authenticated
 screen:
 
+* An active coach → `home` (or the requested route), also when composition fails. If the grant
+  cannot be read, the rules below apply.
 * `hasCompletedSubjectiveCheckinForDecision(input)` → `home`.
 * Otherwise → `checkin`.
 * If initial composition fails, route toward `checkin`; that screen reads its own daily
@@ -153,10 +160,11 @@ through the same persisted execution.
 
 ### Onboarding overlay and resume banners
 
-`OnboardingWizard` is an overlay, not a `Screen`. It appears when both conditions hold:
+`OnboardingWizard` is an overlay, not a `Screen`. It appears when all of these hold:
 
 * onboarding is not dismissed for the current user; and
-* the composed decision input has zero active goals.
+* the composed decision input has zero active goals; and
+* the account has no active coach.
 
 Successful onboarding writes training settings, the training-intent profile, and (if the
 athlete is still goal-less) an active goal before `onCompleted` stores the per-user browser
@@ -187,7 +195,7 @@ hidden during `checkin` and while a structured runner is in progress.
 
 The complete `app/src/types/navigation.ts` `Screen` union is:
 
-`home` | `checkin` | `goals` | `constraints` | `preferences` | `data` | `plan` | `brief` | `sessions` | `testing`
+`home` | `checkin` | `goals` | `constraints` | `preferences` | `data` | `plan` | `brief` | `sessions` | `testing` | `coach`
 
 | Screen | Main component | Current responsibility |
 |---|---|---|
@@ -201,6 +209,7 @@ The complete `app/src/types/navigation.ts` `Screen` union is:
 | `plan` | `PlanView` | Seven-day coach-plan versus adaptive-forecast view and plan editing/import |
 | `sessions` | `SessionRunner`, `SessionJsonImport`, `ManualSessionBuilder` | Execute, import, build, and manage structured sessions/templates |
 | `testing` | `TestingWorkflow` | Locked protocol assessments and raw observation capture |
+| `coach` | `CoachHome` | The people this account coaches, their invites, and each athlete's workspace |
 
 There are no dedicated `login` or `onboarding` routes; both are conditional renders.
 
@@ -222,15 +231,16 @@ remains reachable on both form factors; only prominence differs by placement.
 | `brief` | More → `Export Context for AI` (refreshes first) | More → `Export Context for AI` (refreshes first) |
 | `constraints` | More → `Training Setup` | More → `Training Setup` |
 | `preferences` | More → `Coach Preferences` | More → `Coach Preferences` |
+| `coach` | More → `My athletes` | More → `My athletes` |
 
 Every label above renders from `navigation.ts` `SCREEN_LABELS`, the single source of
 truth shared by `Header`, `MobileNav`, and each screen's heading (#485).
 
 Current chrome details worth preserving when changing navigation:
 
-* Both shells demote the same seven destinations into the same intent groups —
+* Both shells demote the same eight destinations into the same intent groups —
   Train (`Sessions`, `Testing`, plus `Plan` for group completeness), Configure
-  (`Goals`, `Training Setup`, `Coach Preferences`), Understand (`Data`,
+  (`Goals`, `Training Setup`, `Coach Preferences`, `My athletes`), Understand (`Data`,
   `Export Context for AI`). The grouping model is `navigationGroups.ts`
   `DRAWER_GROUPS`, shared by `Header` and `MobileNav`, so group titles and order cannot drift
   between shells; destination labels still render from `navigation.ts`
@@ -240,12 +250,12 @@ Current chrome details worth preserving when changing navigation:
   complete; the primary tab owns the active affordance on `plan`.
 * Desktop active-state rule (`Header`): top-level links are active on their exact
   `Screen`; the More button is active for every overflow destination
-  (`sessions`, `testing`, `goals`, `constraints`, `preferences`, `data`,
+  (`sessions`, `testing`, `goals`, `constraints`, `preferences`, `coach`, `data`,
   `brief`) but not on `home`, `checkin`, or `plan`; each More menu item is
   active on its exact `Screen`.
 * Mobile active-state rule (`MobileNav`): bottom tabs are active on their exact
   `Screen` (`home`, `checkin`, `plan`); the More tab is active for every other drawer
-  destination (`goals`, `constraints`, `preferences`, `data`, `brief`, `sessions`,
+  destination (`goals`, `constraints`, `preferences`, `coach`, `data`, `brief`, `sessions`,
   `testing`); each drawer item is active on its exact `Screen` within its group and the
   selected destination exposes `aria-current="page"`. Opening the drawer while on `plan`
   therefore shows Train → `Plan` current alongside the current bottom Plan tab.
@@ -654,6 +664,31 @@ It omits the Firebase UID but remains personal health data (values, notes, devic
 Because `testing` and ordinary `sessions` share the runner, their in-run visual structure is
 very similar; provenance/context around the runner is therefore important.
 
+### 11. Coaching and the automatic shift
+
+Decision: [ADR-0055](../adr/0055-athlete-granted-coach-access.md). Services: `app/src/coaching/`,
+`app/src/planShift/`.
+
+**Coach.** `CoachHome` lists accepted athletes and waiting invites. Opening an athlete mounts
+`AthleteWorkspace`, keyed by athlete, under a permanent "Coaching: {name}" bar with **Setup**, **Plan**
+and **Training**. The selected athlete is component state and never part of the address. `useAuth().userId`
+stays the signed-in coach: `Home`, `PlanView`, `Preferences` and `SessionRunner` are never mounted for an
+athlete, because they write on load. When a read or write is denied, the workspace reads the grant again and
+clears itself if access has ended.
+
+**Plan editing.** `AthletePlan` opens the plan from the dates currently shown. `PlanEditor` holds the draft in
+memory and publishes a new immutable revision, effective today or, when the athlete has already started
+something today, tomorrow. Publishing is refused when the plan changed since it was opened.
+
+**Athlete.** `PlanNotice` is the single line on Home for coach changes, moved sessions (**I did it**), the
+"Did you do…?" question and a paused plan. `CoachAccessSection` in Preferences lists who has access and what
+they changed, and removes access.
+
+**Automatic shift.** Runs in the athlete's app before the day is composed, once per day, in ledger mode, online
+and not during a session. Home opens with the stored dates after 5 seconds, and reloads if the shift finishes
+later. A session start and a shift exclude each other in their transactions. If the shift saved first, the start is
+refused and Home says "Your plan just changed".
+
 ## Save/write ownership by flow
 
 This table is intentionally high-level. It exists to prevent UX work from accidentally
@@ -670,6 +705,8 @@ moving an input across an authority boundary.
 | Coach Preferences | Preference/connection/planning-intent edits with explicit save/reset where applicable |
 | Data | Mostly read/export; Activities includes explicit corrective writes |
 | Plan | Imported-plan creation/revision and supported move/replace operations |
+| My athletes | Writes to the athlete's goals, setup, maxes, schedule and plan, each with a `coach_changes` record in the same commit |
+| Automatic shift | The athlete's placement overlay, its history and `placement_meta`, from the athlete's own app |
 | Sessions | Template lifecycle plus `SessionExecution`/performed evidence |
 | Testing | Assessment-attempt lifecycle plus raw observation revisions |
 

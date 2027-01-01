@@ -142,3 +142,11 @@ export function readInviteCode(search: string): string | null {
     const code = new URLSearchParams(search).get(INVITE_PARAMETER);
     return code !== null && INVITE_CODE_PATTERN.test(code) ? code : null;
 }
+
+/** The same address without the invite, so an answered invite is not asked again on reload. */
+export function withoutInvite({ pathname, search, hash }: Pick<Location, 'pathname' | 'search' | 'hash'>): string {
+    const params = new URLSearchParams(search);
+    params.delete(INVITE_PARAMETER);
+    const rest = params.toString();
+    return `${pathname}${rest ? `?${rest}` : ''}${hash}`;
+}

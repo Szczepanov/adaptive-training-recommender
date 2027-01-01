@@ -159,7 +159,7 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
         const asked = await athlete.planShiftService.run(ATHLETE, THU);
         expect(asked).toEqual({ kind: 'confirm', sessions: [{ sessionId: 'b', title: 'Session b', date: WED }] });
         expect((await stored()).overlay).toBeNull();
-        expect(await athlete.planShiftService.run(ATHLETE, THU, new Set(['b']))).toEqual({ kind: 'shifted' });
+        expect(await athlete.planShiftService.run(ATHLETE, THU, new Set([`b@${WED}`]))).toEqual({ kind: 'shifted' });
         expect((await athlete.dates(THU)).b).toBe(THU);
     });
 
@@ -178,7 +178,7 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             const athlete = await athleteWith(threeSessions());
             await athlete.planShiftService.run(ATHLETE, TUE);
             expect(await athlete.planShiftService.getShiftNotice(ATHLETE, await athlete.active(TUE), TUE))
-                .toEqual({ missed: [{ sessionId: 'a', title: 'Session a', date: MON }] });
+                .toEqual({ id: expect.any(String), missed: [{ sessionId: 'a', title: 'Session a', date: MON }] });
             await athlete.planShiftService.undoShift(ATHLETE, TUE, ['a']);
             expect(await athlete.dates(TUE)).toEqual({ a: MON, b: WED, c: plus(MON, 4) });
             expect(await athlete.planShiftService.getShiftNotice(ATHLETE, await athlete.active(TUE), TUE)).toBeNull();
@@ -327,6 +327,104 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
         expect(stale).toMatchObject({ status: 'INVALID', issues: [{ code: 'plan-changed' }] });
         const again = rebasePlan(next, active.placed.filter(item => item.session.id !== 's0'));
         expect((await coach.externalPlanService.import(ATHLETE, again, TUE, { coach: coach.coach('plan') })).status).toBe('AVAILABLE');
+    });
+
+    describe('publishing an edited plan', () => {
+        async function editor() {
+            const coach = await device(COACH);
+            return { coach, ...(await import('../coaching/planPublishing')) };
+        }
+
+        it('keeps the shown dates, lays out what was missed and saves completed sessions', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            await athlete.planShiftService.run(ATHLETE, TUE);
+            await athlete.planShiftService.undoShift(ATHLETE, TUE, ['a']);
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            // Thursday: b was missed on Wednesday.
+            const opened = await openPlanForEditing(ATHLETE, THU);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft).toMatchObject({ effectiveFrom: THU, laidOut: ['b'], leftBehind: [] });
+            expect([...opened.draft.locked]).toEqual(['a']);
+            expect(await publishPlan(ATHLETE, THU, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            expect(await coach.dates(THU)).toEqual({ a: MON, b: THU, c: SAT });
+            // The same click repeated after a lost answer is not a conflict; different content is.
+            expect(await publishPlan(ATHLETE, THU, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            const stale = { ...opened.draft, plan: { ...opened.draft.plan, title: 'Something else' } };
+            expect(await publishPlan(ATHLETE, THU, stale, coach.coach('plan'))).toEqual({ kind: 'changed' });
+        });
+
+        it('starts tomorrow when something was started, before or after opening the editor', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const before = await openPlanForEditing(ATHLETE, MON);
+            if (before.kind !== 'ready') throw new Error(before.kind);
+            expect(before.draft.effectiveFrom).toBe(MON);
+            wiring.db = athlete.db;
+            await athlete.start('a', MON);
+            wiring.db = coach.db;
+            // The coach had renamed and moved the session that was then started, and renamed another one.
+            const edited = { ...before.draft, plan: { ...before.draft.plan, sessions: before.draft.plan.sessions.map(session =>
+                session.id === 'a' ? { ...session, title: 'Changed too late', placement: { ...session.placement, week: 2 } }
+                    : session.id === 'c' ? { ...session, title: 'Changed in time' } : session) } };
+            const refused = await publishPlan(ATHLETE, MON, edited, coach.coach('plan'));
+            if (refused.kind !== 'started') throw new Error(refused.kind);
+            expect(refused.draft.effectiveFrom).toBe(TUE);
+            expect([...refused.draft.locked]).toEqual(['a']);
+            const titles = Object.fromEntries(refused.draft.plan.sessions.map(session => [session.id, session.title]));
+            expect(titles).toMatchObject({ a: before.draft.plan.sessions.find(session => session.id === 'a')?.title, c: 'Changed in time' });
+            expect(refused.draft.plan.sessions.find(session => session.id === 'a')?.placement.week).toBe(1);
+            const after = await openPlanForEditing(ATHLETE, MON);
+            if (after.kind !== 'ready') throw new Error(after.kind);
+            expect(after.draft.effectiveFrom).toBe(TUE);
+            expect(after.draft.locked.has('a')).toBe(true);
+            expect(await publishPlan(ATHLETE, MON, after.draft, coach.coach('plan'))).toMatchObject({ kind: 'published' });
+            expect((await coach.active(MON)).plan.revision).toBe(1);
+            expect((await coach.active(TUE)).plan.revision).toBe(2);
+        });
+
+        it('refuses a draft opened yesterday and one that no longer validates', async () => {
+            await athleteWith(threeSessions());
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, MON);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(await publishPlan(ATHLETE, TUE, opened.draft, coach.coach('plan'))).toEqual({ kind: 'changed' });
+            expect(await publishPlan(ATHLETE, MON, { ...opened.draft, plan: { ...opened.draft.plan, title: '' } }, coach.coach('plan'))).toMatchObject({ kind: 'invalid' });
+        });
+
+        it('a new plan opened before they started something does not replace today', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            const { coach, openNewPlan, publishPlan } = await editor();
+            const draft = await openNewPlan(ATHLETE, MON, { ...threeSessions(), planId: 'another-block' });
+            expect(draft.effectiveFrom).toBe(MON);
+            wiring.db = athlete.db;
+            await athlete.start('a', MON);
+            wiring.db = coach.db;
+            const refused = await publishPlan(ATHLETE, MON, draft, coach.coach('plan'));
+            if (refused.kind !== 'started') throw new Error(refused.kind);
+            expect(refused.draft.effectiveFrom).toBe(TUE);
+            expect(await publishPlan(ATHLETE, MON, refused.draft, coach.coach('plan'))).toMatchObject({ kind: 'published' });
+            expect((await coach.active(MON)).plan.planId).toBe(PLAN);
+        });
+
+        it('a first plan and a pasted one never take over a day already trained', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            await athlete.start('a', MON, { complete: true });
+            const { coach, importPastedPlan, openNewPlan, publishPlan } = await editor();
+            const other = { ...threeSessions(), planId: 'another-block' };
+            const draft = await openNewPlan(ATHLETE, MON, other);
+            expect(draft.effectiveFrom).toBe(TUE);
+            expect(await importPastedPlan(ATHLETE, MON, other, MON, coach.coach('plan'))).toEqual({ kind: 'started', effectiveFrom: TUE });
+            expect(await publishPlan(ATHLETE, MON, draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 1 });
+            expect((await coach.active(MON)).plan.planId).toBe(PLAN);
+            expect((await coach.active(TUE)).plan.planId).toBe('another-block');
+            const pasted = await importPastedPlan(ATHLETE, MON, { ...other, revision: 2 }, TUE, coach.coach('plan'));
+            expect(pasted).toMatchObject({ kind: 'result', result: { status: 'AVAILABLE' } });
+        });
     });
 
     it('an old app version can read every overlay and history event the new paths write', async () => {

@@ -2,7 +2,7 @@ import type { Screen } from './navigation';
 
 const ROUTED_SCREENS: ReadonlySet<string> = new Set<Screen>([
   'home', 'checkin', 'goals', 'constraints', 'preferences',
-  'data', 'plan', 'brief', 'sessions', 'testing',
+  'data', 'plan', 'brief', 'sessions', 'testing', 'coach',
 ]);
 
 type RouteLocation = Pick<Location, 'pathname' | 'search' | 'hash'>;

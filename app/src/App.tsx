@@ -23,6 +23,9 @@ import { runConfiguredHealthAnomalyShadow } from './services/healthAnomalyRuntim
 import { FLAG_INPUTS_CHANGED, notifyFlagInputsChanged } from './services/flagCaptureRuntime';
 import { resolveSessionDefinition } from './sessions/sessionDefinitionResolver';
 import { OnboardingWizard } from './components/OnboardingWizard';
+import { createDailyShift, readHasCoach } from './coaching/athleteDay';
+import { CoachConfirmDialog } from './components/coaching/CoachConfirmDialog';
+import type { ShiftOutcome } from './planShift/planShiftService';
 
 const DailyCheckin = lazy(() => import('./components/DailyCheckin').then(m => ({ default: m.DailyCheckin })));
 const Goals = lazy(() => import('./components/Goals').then(m => ({ default: m.Goals })));
@@ -36,6 +39,7 @@ const StrengthOverloadHistory = lazy(() => import('./components/StrengthOverload
 const SessionRunner = lazy(() => import('./components/session/SessionRunner').then(m => ({ default: m.SessionRunner })));
 const ManualSessionBuilder = lazy(() => import('./components/session/ManualSessionBuilder').then(m => ({ default: m.ManualSessionBuilder })));
 const SessionJsonImport = lazy(() => import('./components/session/SessionJsonImport').then(m => ({ default: m.SessionJsonImport })));
+const CoachHome = lazy(() => import('./components/coaching/CoachHome').then(m => ({ default: m.CoachHome })));
 const TestingWorkflow = lazy(() => import('./components/testing/TestingWorkflow').then(m => ({ default: m.TestingWorkflow })));
 
 import { SessionHistoryTabs } from './components/session/SessionHistoryTabs';
@@ -72,6 +76,19 @@ function App() {
   const [sessionAuthoringDefinition, setSessionAuthoringDefinition] = useState<SessionDefinition | null>(null);
   const [sessionLaunch, setSessionLaunch] = useState<PreparedSessionLaunch | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isOnboardingDismissedForUser(userId));
+  // ADR-0055. The shift runs before the day is composed, once per day, never during a session.
+  const [hasCoach, setHasCoach] = useState(false);
+  const [shiftOutcome, setShiftOutcome] = useState<ShiftOutcome | null>(null);
+  const [planJustChanged, setPlanJustChanged] = useState(false);
+  const [planEpoch, setPlanEpoch] = useState(0);
+  const [dailyShift] = useState(createDailyShift);
+  const isSessionRunning = activeStructuredSession?.state === 'in_progress';
+  const isSessionRunningRef = useRef(false);
+  const shiftSkippedRef = useRef(false);
+  // A coach's draft lives in memory only, so leaving its screen asks first.
+  const isCoachDraftDirtyRef = useRef(false);
+  const setCoachDraftDirty = useCallback((dirty: boolean) => { isCoachDraftDirtyRef.current = dirty; }, []);
+  const [pendingLeave, setPendingLeave] = useState<Screen | null>(null);
 
   const loadDecisionInput = useCallback(async () => {
     if (!userId) return;
@@ -83,7 +100,25 @@ function App() {
       if (activeUserIdRef.current === requestUserId) module.captureCurrentFlags(requestUserId);
     }).catch(() => console.warn('Flag capture could not start.'));
 
+    let isCoached = false;
     try {
+      const applyShiftOutcome = (outcome: ShiftOutcome) => {
+        if (activeUserIdRef.current === requestUserId) setShiftOutcome(outcome);
+      };
+      const runShift = async () => {
+        shiftSkippedRef.current = isSessionRunningRef.current;
+        if (isSessionRunningRef.current) return;
+        applyShiftOutcome(await dailyShift.run(requestUserId, getLocalDateString(), late => {
+          applyShiftOutcome(late);
+          // Home already opened with the stored dates, so it has to read the plan again.
+          setPlanEpoch(current => current + 1);
+        }));
+      };
+      const [coachState] = await Promise.all([readHasCoach(requestUserId), runShift()]);
+      isCoached = coachState === true;
+      if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
+      setHasCoach(isCoached);
+
       const input = await decisionComposer.composeDailyDecisionInput(requestUserId);
       if (
         activeUserIdRef.current !== requestUserId
@@ -103,7 +138,7 @@ function App() {
       const isSafeAutoRouteScreen = currentScreenRef.current === 'home' || currentScreenRef.current === 'checkin';
       if (needsInitialRoute || (needsDailyRoute && isSafeAutoRouteScreen)) {
         const checkinComplete = hasCompletedSubjectiveCheckinForDecision(input);
-        const checkinRequired = requiresCurrentCheckin(input.date, checkinComplete, getLocalDateString());
+        const checkinRequired = !isCoached && requiresCurrentCheckin(input.date, checkinComplete, getLocalDateString());
         const nextScreen: Screen = checkinRequired
           ? 'checkin'
           : needsInitialRoute
@@ -148,13 +183,32 @@ function App() {
       if (initialRouteUserIdRef.current !== requestUserId) {
         initialRouteUserIdRef.current = requestUserId;
         lastRoutedDate.current = getLocalDateString();
-        currentScreenRef.current = 'checkin';
-        setScreen('checkin');
-        window.history.replaceState(window.history.state, '', screenRouteUrl(window.location, 'checkin'));
+        const fallbackScreen: Screen = isCoached ? 'home' : 'checkin';
+        currentScreenRef.current = fallbackScreen;
+        setScreen(fallbackScreen);
+        window.history.replaceState(window.history.state, '', screenRouteUrl(window.location, fallbackScreen));
         setInitialRouteUserId(requestUserId);
       }
     }
-  }, [userId]);
+  }, [userId, dailyShift]);
+
+  useEffect(() => {
+    isSessionRunningRef.current = isSessionRunning;
+    // A check that was due while a session ran happens as soon as it ends.
+    if (!isSessionRunning && shiftSkippedRef.current) {
+      shiftSkippedRef.current = false;
+      void loadDecisionInput().then(() => setPlanEpoch(current => current + 1));
+    }
+  }, [isSessionRunning, loadDecisionInput]);
+
+  /** The plan, or an answer about it, changed on this screen. */
+  const reloadPlan = useCallback(async () => {
+    setPlanJustChanged(false);
+    dailyShift.reset();
+    await loadDecisionInput();
+    setPlanEpoch(current => current + 1);
+    document.querySelector<HTMLElement>('main')?.focus();
+  }, [dailyShift, loadDecisionInput]);
 
   useEffect(() => {
     if (!userId || authPhase !== 'AUTHENTICATED') return;
@@ -306,6 +360,12 @@ function App() {
         && activeStructuredSession?.state === 'in_progress'
         && activeStructuredIntent !== 'testing';
       const nextScreen: Screen = resumeMismatch ? 'home' : requested ?? 'home';
+      if (isCoachDraftDirtyRef.current && nextScreen !== 'coach') {
+        // The browser has already gone back: return to the draft, then ask.
+        window.history.pushState(window.history.state, '', screenRouteUrl(window.location, 'coach'));
+        setPendingLeave(nextScreen);
+        return;
+      }
       navigateToScreen(nextScreen, !requested || resumeMismatch ? 'replace' : 'none');
     };
     window.addEventListener('popstate', onPopState);
@@ -330,6 +390,12 @@ function App() {
   }
 
   const handleNavigate = (newScreen: Screen) => {
+    if (isCoachDraftDirtyRef.current && newScreen !== 'coach') {
+      setDesktopSettingsOpen(false);
+      setMobileMoreOpen(false);
+      setPendingLeave(newScreen);
+      return;
+    }
     navigateToScreen(newScreen, 'push');
   };
 
@@ -378,7 +444,7 @@ function App() {
         )}
 
       <main className="app-content" tabIndex={-1}>
-        {userId && !onboardingDismissed && decisionInput && decisionInput.activeGoals.length === 0 && (
+        {userId && !onboardingDismissed && !hasCoach && decisionInput && decisionInput.activeGoals.length === 0 && (
           <OnboardingWizard
             userId={userId}
             onCompleted={() => {
@@ -397,8 +463,9 @@ function App() {
 
           {screen === 'home' && (
             <Home
-              key={`${userId}:${dailyViewDate}`}
+              key={`${userId}:${dailyViewDate}:${planEpoch}`}
               userId={userId!}
+              planChanges={{ hasCoach, shift: shiftOutcome, planJustChanged, onChanged: () => { void reloadPlan(); } }}
               onNavigate={handleNavigate}
               onCapabilityMaintenanceResolved={recordCapabilityMaintenance}
               healthAnomalyRevision={healthAnomalyShadowRevision}
@@ -535,6 +602,11 @@ function App() {
                       userId={userId!}
                       initialSession={sessionLaunch ?? undefined}
                       onInitialSessionHandled={() => setSessionLaunch(null)}
+                      onSessionMoved={() => {
+                        setActiveStructuredIntent(null);
+                        handleNavigate('home');
+                        void reloadPlan().then(() => setPlanJustChanged(true));
+                      }}
                       onImportSession={() => setSessionAuthoringMode('import')}
                       onBuildSession={definition => {
                         setSessionAuthoringDefinition(definition ?? null);
@@ -574,6 +646,25 @@ function App() {
             />
           )}
 
+          {screen === 'coach' && (
+            <>
+              <CoachHome key={userId} userId={userId!} onDirtyChange={setCoachDraftDirty} />
+              {pendingLeave && (
+                <CoachConfirmDialog
+                  title="Discard changes?"
+                  message="Your changes are not saved."
+                  confirmLabel="Discard changes"
+                  onConfirm={() => {
+                    isCoachDraftDirtyRef.current = false;
+                    setPendingLeave(null);
+                    navigateToScreen(pendingLeave, 'push');
+                  }}
+                  onCancel={() => setPendingLeave(null)}
+                />
+              )}
+            </>
+          )}
+
           {screen === 'plan' && (
             <PlanView
               key={userId}
@@ -581,6 +672,7 @@ function App() {
               onNavigate={handleNavigate}
               onCapabilityMaintenanceResolved={recordCapabilityMaintenance}
               onPlanChanged={() => {
+                dailyShift.reset();
                 void loadDecisionInput();
               }}
             />
