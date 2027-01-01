@@ -183,11 +183,18 @@
         }
 
         match /placement/{placementId} {
+          function isAttributedToCoach(meta) {
+            let data = request.resource.data;
+            return meta.placementUpdatedAt == data.updatedAt
+              && (data.assignments.size() == 0 || 'coach' in meta.setBy.values())
+              && (resource == null || resource.data.updatedAt != data.updatedAt);
+          }
+
           allow read: if canRead(userId);
           allow create, update: if hasValidExternalPlanPlacement(userId)
             && canWrite(userId, ['plan', 'schedule'])
             // ADR-0055: dates set by a coach always come with the record of who set them.
-            && (isOwner(userId) || getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement_meta/current).data.placementUpdatedAt == request.resource.data.updatedAt)
+            && (isOwner(userId) || isAttributedToCoach(getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement_meta/current).data))
             && placementId == 'current'
             && request.resource.data.planId == planId
             && string(request.resource.data.revision) == revisionId

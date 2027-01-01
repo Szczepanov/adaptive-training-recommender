@@ -81,9 +81,17 @@ const RECOVERABLE_SECTIONS = ['equipment', 'guardrails', 'injuries', 'injuryHist
 /** Default settings with every stored section that can still be read put back. */
 export function recoverSettings(userId: string, raw: Record<string, unknown>, now = timestamp()): Record<string, unknown> {
     const defaults: Record<string, unknown> = { ...createDefaultTrainingSettings(userId, now), ...(raw.createdAt === undefined ? {} : { createdAt: raw.createdAt }) };
+    const readable = (kept: Record<string, unknown>, section: string, value: unknown) => {
+        const next = { ...kept, [section]: value };
+        return value !== undefined && parseTrainingSettings(next, userId) ? next : null;
+    };
     return RECOVERABLE_SECTIONS.reduce((kept, section) => {
-        const next = { ...kept, [section]: raw[section] };
-        return raw[section] !== undefined && parseTrainingSettings(next, userId) ? next : kept;
+        const stored = raw[section];
+        const whole = readable(kept, section, stored);
+        if (whole || !Array.isArray(stored)) return whole ?? kept;
+        // One bad injury must not take the valid ones, which are limits on training, with it.
+        return stored.reduce<Record<string, unknown>>((rest, entry) =>
+            readable(rest, section, [...(rest[section] as unknown[] | undefined ?? []), entry]) ?? rest, { ...kept, [section]: [] });
     }, defaults);
 }
 

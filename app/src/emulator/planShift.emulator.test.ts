@@ -448,6 +448,39 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             await expect(athlete.start('a', TUE, { revision: 2 })).resolves.toBe(`exec-a-${TUE}`);
         });
 
+        it('a new version that is in effect but starts next week leaves this week startable', async () => {
+            const athlete = await athleteWith(threeSessions(), false);
+            const nextWeek = { ...threeSessions(), revision: 2, startDate: plus(MON, 7) };
+            expect((await athlete.externalPlanService.import(ATHLETE, nextWeek, MON)).status).toBe('AVAILABLE');
+            expect((await athlete.active(MON)).plan.revision).toBe(1);
+            await expect(athlete.start('a', MON)).resolves.toBe(`exec-a-${MON}`);
+            await expect(athlete.start('a', plus(MON, 7))).rejects.toMatchObject({ name: 'SessionMovedError' });
+        });
+
+        it('a shorter version that has ended gives the plan back to the longer one', async () => {
+            const athlete = await athleteWith(executablePlan([executableSession('a', 1, 'monday'), executableSession('late', 3, 'monday')]), false);
+            const short = executablePlan([executableSession('a', 1, 'monday')], { revision: 2, weekCount: 1 });
+            expect((await athlete.externalPlanService.import(ATHLETE, short, MON)).status).toBe('AVAILABLE');
+            const inWeekThree = plus(MON, 14);
+            expect((await athlete.active(inWeekThree)).plan.revision).toBe(1);
+            await expect(athlete.start('late', inWeekThree)).resolves.toBe(`exec-late-${inWeekThree}`);
+        });
+
+        it('does not lay missed sessions over a different plan that starts later', async () => {
+            const athlete = await athleteWith(executablePlan([executableSession('a', 1, 'thursday'), executableSession('b', 1, 'friday')], { weekCount: 1 }));
+            await grantCoach();
+            const nextMonday = plus(MON, 7);
+            expect((await athlete.externalPlanService.import(ATHLETE, { ...threeSessions(), planId: 'next-block', startDate: nextMonday })).status).toBe('AVAILABLE');
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const sunday = plus(MON, 6);
+            const opened = await openPlanForEditing(ATHLETE, sunday);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.plan.weekCount).toBe(1);
+            expect(opened.draft.leftBehind).toEqual(['a', 'b']);
+            await publishPlan(ATHLETE, sunday, opened.draft, coach.coach('plan'));
+            expect((await coach.active(nextMonday)).plan.planId).toBe('next-block');
+        });
+
         it('refuses a draft opened yesterday and one that no longer validates', async () => {
             await athleteWith(threeSessions());
             await grantCoach();

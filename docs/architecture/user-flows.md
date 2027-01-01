@@ -687,13 +687,14 @@ they changed, and removes access.
 
 **Automatic shift.** Runs in the athlete's app before the day is composed, once per day, in ledger mode, online
 and not during a session. Home opens with the stored dates after 5 seconds, and reloads if the shift finishes
-later. A session start and a shift exclude each other in their transactions. If the shift saved first, or a newer plan
-version now covers that day, the start is refused and Home says "Your plan just changed". Sessions on days that a newer
+later. A session start and a shift exclude each other in their transactions. If the shift saved first, or a newer version
+of the plan now covers that day, the start is refused and Home says "Your plan just changed". Sessions on days that a newer
 version covers are never moved.
 
 **Stored data that cannot be read.** It is never ignored silently. The account owner, not a coach, gets a confirmed way out:
-**Remove unreadable plan** on Plan, **Reset unreadable settings** in Training Setup (readable sections are kept), and
-**Delete unreadable goal** in Goals.
+**Remove unreadable plan** on Plan, **Reset unreadable settings** in Training Setup and **Reset unreadable values** in Coach Preferences (readable parts are
+kept), and **Delete unreadable goal** in Goals. `CoachAccessSection` sits outside the preferences form, so **Remove access** works even
+when the form cannot be shown.
 
 ## Save/write ownership by flow
 

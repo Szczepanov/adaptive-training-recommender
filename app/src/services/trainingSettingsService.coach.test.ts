@@ -44,6 +44,13 @@ describe('resetUnreadableSettings', () => {
         });
     });
 
+    it('keeps the valid injuries when one cannot be read', async () => {
+        const valid = { id: 'i1', severity: 'limit', region: 'knee', createdAt: '2026-12-01' };
+        firestore.transaction.get.mockResolvedValue(snap({ ...stored, injuries: [valid, { severity: 'junk' }] }));
+        await service.resetUnreadableSettings('athlete');
+        expect(firestore.transaction.set.mock.calls[0][1].injuries).toEqual([valid]);
+    });
+
     it('leaves readable or missing settings alone', async () => {
         await service.resetUnreadableSettings('athlete');
         firestore.transaction.get.mockResolvedValue(snap(undefined));

@@ -5,7 +5,7 @@ import type { ExternalPlanPlacement, ExternalTrainingPlan } from '../../src/engi
 import type { ExternalTrainingPlanV6 } from '../../src/sessions/externalPlanV6';
 import { addDaysToLocalDateString as plus, getLocalDateString } from '../../src/utils/localDate';
 import { completeTypicalCheckin, provisionAthlete, signInThroughUi, type E2EAthlete } from './support/athlete';
-import { ATHLETE_NAME, COACH_NAME, openAthlete, openCoachDevice, planAround, seedCoachedAthlete, seedCoachMove, signInToHome } from './support/coaching';
+import { ATHLETE_NAME, COACH_NAME, openAthlete, openCoachDevice, planAround, seedCoachedAthlete, seedCoachMove, seedRawPreferences, signInToHome } from './support/coaching';
 import { mondayOfWeek } from './support/externalPlan';
 import { openMoreDestination } from './support/navigation';
 import { buildV6Plan, readCollection, readDocument, readExecutions, seedExternalPlanRevision, seedLedgerModePreferences } from './support/roundTrip';
@@ -209,6 +209,27 @@ test('when the athlete removes access, the coach’s next action fails and the s
   expect(await readCollection(athlete, 'coach_changes')).toEqual([]);
   const settings = await readDocument<{ trainingDays: string[] }>(athlete, 'coaching_settings/profile');
   expect(settings?.trainingDays).toContain('sunday');
+});
+
+test('unreadable values cannot hide "Remove access", and the athlete can reset them', async ({ page }, testInfo) => {
+  const today = getLocalDateString();
+  const athlete = await provisionAthlete();
+  await seedCoachedAthlete(athlete, planAround(today, { a: 0 }), today, { coach: await provisionAthlete() });
+  await seedRawPreferences(athlete, { performanceProfile: { weightMeasuredAt: 5, targetSources: { weightKg: 'coach' } } });
+  await signInToHome(page, athlete);
+  await openMoreDestination(page, /Coach Preferences/);
+
+  const reset = page.getByRole('button', { name: 'Reset unreadable values' });
+  await expect(reset).toBeVisible();
+  await page.locator('#preferences-coach-title').click();
+  await expect(page.getByRole('button', { name: `Remove access for ${COACH_NAME}` })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('desktop.png'), fullPage: true });
+  await expectFitsPhone(page);
+  await page.screenshot({ path: testInfo.outputPath('phone.png'), fullPage: true });
+  await reset.click();
+  await page.getByRole('dialog', { name: 'Reset unreadable values' }).getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save Preferences' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('after-phone.png'), fullPage: true });
 });
 
 test('a screen opened before the plan moved cannot start the session on its old date', async ({ page }) => {

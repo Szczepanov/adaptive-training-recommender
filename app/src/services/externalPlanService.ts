@@ -589,8 +589,9 @@ export class ExternalPlanService {
     }
 
     /**
-     * Takes a plan the app cannot read out of use. Its revisions and history stay stored, so a
-     * corrected import of the same plan needs a higher revision number.
+     * Takes a plan the app cannot read out of use. Its revisions and activations are
+     * immutable and stay stored, so a corrected plan needs a new plan id: with the old one, a
+     * later activation could take over again.
      */
     async removePlan(userId: string, planId: string): Promise<void> {
         await runTransaction(getDb(), async transaction => { transaction.delete(this.headerRef(userId, planId)); });

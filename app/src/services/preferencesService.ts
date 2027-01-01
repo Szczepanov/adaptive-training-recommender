@@ -28,6 +28,19 @@ function withClearedEstimated1Rms(prefs: UserPreferences, clearedIds: readonly s
     };
 }
 
+const isMissing = (value: unknown): value is null | undefined => value === null || value === undefined;
+
+/** Whether the profile is safe to show and to save: nothing in it blocks every later save. */
+export function isReadableProfile(prefs: UserPreferences): boolean {
+    const profile: AthletePerformanceProfile | undefined = prefs.performanceProfile;
+    if (profile === undefined) return true;
+    if (validatePreferences(prefs).errors.some(error => error.field.startsWith('performanceProfile'))) return false;
+    const maxes = profile.strength?.estimated1RmKg;
+    return [profile.weightKg, profile.bodyFatPct].every(value => isMissing(value) || typeof value === 'number')
+        && (isMissing(profile.weightMeasuredAt) || typeof profile.weightMeasuredAt === 'string')
+        && (isMissing(maxes) || (typeof maxes === 'object' && Object.values(maxes).every(value => typeof value === 'number' && value > 0)));
+}
+
 /** What a coach may change in an athlete's preferences (ADR-0055). */
 export interface CoachPreferencesEdit {
     defaultWeekdayTimeMin?: number;
@@ -185,6 +198,23 @@ export class PreferencesService {
         });
         releaseRetainedReads();
         return updated;
+    }
+
+    /** The owner's way out of a profile that cannot be read: keeps every part that can be. */
+    async resetUnreadableProfile(userId: string): Promise<void> {
+        const docRef = doc(getDb(), 'users', userId, this.collectionPath, this.singletonDocId);
+        await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(docRef);
+            const stored = snapshot.data() as UserPreferences | undefined;
+            if (!stored || isReadableProfile(stored)) return;
+            const parts = stored.performanceProfile;
+            const entries = typeof parts === 'object' && parts !== null ? Object.entries(parts) : [];
+            const performanceProfile = entries.reduce<AthletePerformanceProfile>((kept, [key, value]) => {
+                const next = { ...kept, [key]: value };
+                return isReadableProfile({ ...stored, performanceProfile: next }) ? next : kept;
+            }, {});
+            transaction.update(docRef, { performanceProfile, updatedAt: new Date().toISOString() });
+        });
     }
 
     /**

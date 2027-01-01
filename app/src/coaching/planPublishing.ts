@@ -49,8 +49,8 @@ const tomorrow = (today: string): string => addDaysToLocalDateString(today, 1);
 
 function layOut(state: ShiftState, trainingDays: Parameters<typeof planShift>[0]['trainingDays'], startOn: string) {
     // The next revision may grow up to 26 weeks, so the current length is not the limit here.
-    // The new revision also takes over every later date, so nothing else governs one.
-    return planShift({ ...state.input, plan: { ...state.input.plan, weekCount: MAX_PLAN_WEEKS }, nextEffectiveFrom: null, trainingDays, startOn });
+    // It also takes over from every other revision of this plan, but not from a different plan.
+    return planShift({ ...state.input, plan: { ...state.input.plan, weekCount: MAX_PLAN_WEEKS }, nextEffectiveFrom: state.otherPlanFrom, trainingDays, startOn });
 }
 
 /** True when both are revisions of one plan: only the newer of the two can be built on. */

@@ -15,6 +15,8 @@ export interface ShiftState {
     active: ActiveExternalPlan;
     meta: PlacementMeta | null;
     input: Omit<PlanShiftInput, 'trainingDays' | 'startOn'>;
+    /** When a different plan takes over, or null. A new revision of this plan does not change that. */
+    otherPlanFrom: string | null;
     /** Any session, from this plan or not, has been started today. */
     startedToday: boolean;
     /** Date of the last completed session since the plan started. */
@@ -78,25 +80,28 @@ export const startOf = (header: Pick<ExternalPlanHeader, 'supersededFrom' | 'sta
     header.supersededFrom && header.supersededFrom > header.startDate ? header.supersededFrom : header.startDate;
 
 /** When this revision took over and when another one will: dates outside belong to other plans. */
-async function effectiveRange(userId: string, active: ActiveExternalPlan, today: string): Promise<{ from: string; until: string | null } | null> {
+async function effectiveRange(userId: string, active: ActiveExternalPlan, today: string): Promise<{ from: string; until: string | null; otherPlanFrom: string | null } | null> {
     const { header } = active;
     const [activations, planIds] = await Promise.all([
         externalPlanService.getActivationState(userId, header.planId), externalPlanService.listPlanIds(userId)]);
     if (activations.status !== 'AVAILABLE' || planIds.status !== 'AVAILABLE') return null;
-    const others = await Promise.all(planIds.data.filter(id => id !== header.planId)
+    const [newest, ...others] = await Promise.all([header.planId, ...planIds.data.filter(id => id !== header.planId)]
         .map(id => externalPlanService.getHeaderState(userId, id)));
-    if (others.some(state => state.status === 'UNAVAILABLE')) return null;
-    const starts = activations.data.map(item => item.effectiveFrom);
+    if ([newest, ...others].some(state => state.status === 'UNAVAILABLE')) return null;
+    // A newer revision may be in effect already although its first week comes later.
+    const starts = [...activations.data.map(item => item.effectiveFrom), ...(newest.status === 'AVAILABLE' ? [startOf(newest.data)] : [])];
+    const otherStarts: string[] = [];
     let from = header.supersededFrom ?? header.startDate;
     for (const other of others) {
         // Only a plan imported later wins the dates both cover.
         if (other.status !== 'AVAILABLE' || other.data.importedAt <= header.importedAt) continue;
         const start = startOf(other.data);
         const end = planEndDate(other.data);
-        if (start > today) starts.push(start);
+        if (start > today) otherStarts.push(start);
         else if (end < today && end >= from) from = addDaysToLocalDateString(end, 1);
     }
-    return { from, until: starts.filter(date => date > today).sort()[0] ?? null };
+    const firstAfterToday = (dates: string[]) => dates.filter(date => date > today).sort()[0] ?? null;
+    return { from, until: firstAfterToday([...starts, ...otherStarts]), otherPlanFrom: firstAfterToday(otherStarts) };
 }
 
 export async function readShiftState(userId: string, today: string,
@@ -133,7 +138,7 @@ async function readStateOf(userId: string, today: string, active: ActiveExternal
         for (const sessionId of unexplained) evidence.set(sessionId, 'possible');
     }
     const completedOn = executions.filter(item => item.state === 'completed').map(item => item.date).sort();
-    return { kind: 'ready', state: { active, meta, input,
+    return { kind: 'ready', state: { active, meta, input, otherPlanFrom: range.otherPlanFrom,
         startedToday: executions.some(item => item.date === today), lastTrained: completedOn[completedOn.length - 1] ?? null } };
 }
 

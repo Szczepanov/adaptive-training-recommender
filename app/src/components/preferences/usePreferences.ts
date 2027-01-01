@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { preferencesService } from '../../services/preferencesService';
+import { isReadableProfile, preferencesService } from '../../services/preferencesService';
 import { trainingIntentProfileService } from '../../services/trainingIntentProfileService';
 import { DEFAULT_TRAINING_INTENT_PROFILE } from '../../engine/evergreenStrategy';
 import type { UserPreferences, TrainingIntentProfile, TrainingPriority } from '../../engine/models';
@@ -19,6 +19,7 @@ export function defaultTrainingIntentProfile(): TrainingIntentProfileDraft {
 export function usePreferences(userId: string) {
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [trainingIntentProfile, setTrainingIntentProfile] = useState<TrainingIntentProfileDraft>(defaultTrainingIntentProfile());
+  const [isUnreadable, setIsUnreadable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +39,7 @@ export function usePreferences(userId: string) {
         trainingIntentProfileService.getProfileState(userId),
       ]);
       clearedEstimated1RmIds.current = new Set();
+      setIsUnreadable(!!prefs && !isReadableProfile(prefs));
 
       if (!prefs) {
         // Initialize with defaults
@@ -355,6 +357,7 @@ export function usePreferences(userId: string) {
 
   return {
     preferences,
+    isUnreadable,
     trainingIntentProfile,
     loading,
     saving,

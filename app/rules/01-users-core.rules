@@ -201,13 +201,35 @@
             && data.unavailableModalities.hasOnly(['Running', 'Cycling', 'Swimming', 'Walking', 'Strength', 'Field', 'Mobility', 'Cross Training', 'Rowing']));
       }
 
+      // ADR-0055: a coach may change weight and maxes, and only to values the athlete's app can
+      // show and save again.
+      function hasReadableCoachEdit() {
+        let data = request.resource.data;
+        let profile = data.get('performanceProfile', {});
+        let before = resource.data.get('performanceProfile', {});
+        let strength = profile.get('strength', {});
+        let sources = profile.get('targetSources', {});
+        return data.diff(resource.data).affectedKeys()
+            .hasOnly(['performanceProfile', 'defaultWeekdayTimeMin', 'defaultWeekendTimeMin', 'updatedAt'])
+          && data.get('defaultWeekdayTimeMin', 45) is int && data.get('defaultWeekendTimeMin', 60) is int
+          && profile.diff(before).affectedKeys()
+            .hasOnly(['weightKg', 'weightMeasuredAt', 'targetSources', 'estimated1RmKg', 'estimated1RmSources', 'strength'])
+          && strength.diff(before.get('strength', {})).affectedKeys().hasOnly(['estimated1RmKg'])
+          && (profile.get('weightKg', null) == null || profile.weightKg is number)
+          && (profile.get('weightMeasuredAt', null) == null || profile.weightMeasuredAt is string)
+          && sources.keys().hasOnly(['ftpWatts', 'thresholdPaceSecPerKm', 'lthrBpm', 'cyclingLthr', 'runningLthr', 'weightKg', 'bodyFatPct'])
+          && sources.values().hasOnly(['garmin', 'manual', 'coach', 'derived'])
+          && profile.get('estimated1RmKg', {}) is map
+          && profile.get('estimated1RmSources', {}) is map
+          && strength.get('estimated1RmKg', {}) is map;
+      }
+
       allow read: if canRead(userId);
       allow create: if hasOwnedUserId(userId) && hasValidUnavailableModalities(request.resource.data);
       allow update: if hasWritableUserId(userId, ['setup', 'maxes'])
         && resource.data.userId == userId
         && keepsCreatedAt()
-        && (isOwner(userId) || request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['performanceProfile', 'defaultWeekdayTimeMin', 'defaultWeekendTimeMin', 'updatedAt']))
+        && (isOwner(userId) || hasReadableCoachEdit())
         && hasValidUnavailableModalities(request.resource.data);
     }
 

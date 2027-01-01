@@ -344,6 +344,19 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             await assertSucceeds(save('ok', { equipment: { ...equipment, swim_access: true }, guardrails: { ...guardrails, avoid_high_impact: true }, defaults: { ...defaults, environment: 'indoor' } }));
         });
 
+        it('a coach cannot store performance values the athlete could not show or save', async () => {
+            await seed({ [`${root}/preferences/profile`]: { ...preferences, performanceProfile: { ftpWatts: 200, strength: { level: 1 } } } });
+            const kept = { ftpWatts: 200, strength: { level: 1 } };
+            const save = (id: string, update: DocumentData) => coachCommit('maxes', id, (b, db) => b.update(doc(db, `${root}/preferences/profile`), update));
+            const profiles: unknown[] = ['junk', { ...kept, weightMeasuredAt: 5 }, { ...kept, weightKg: 'heavy' }, { ...kept, targetSources: { bogus: 'x' } },
+                { ...kept, targetSources: { weightKg: 'x' } }, { ...kept, estimated1RmKg: 5 }, { ...kept, estimated1RmSources: [] }, { ...kept, strength: 'x' },
+                { ...kept, strength: { level: 1, estimated1RmKg: 'x' } }, { ...kept, strength: { level: 2 } }, { ...kept, ftpWatts: 300 }, { ...kept, garmin: {} }, {}];
+            for (const [index, performanceProfile] of profiles.entries()) await assertFails(save(`v-${index}`, { performanceProfile }));
+            await assertFails(save('v-time', { defaultWeekdayTimeMin: 'long' }));
+            await assertSucceeds(save('ok', { performanceProfile: { ...kept, weightKg: 80.5, weightMeasuredAt: ISO, targetSources: { weightKg: 'coach' },
+                estimated1RmKg: { squat: 100 }, estimated1RmSources: { squat: { source: 'coach', computedAt: ISO } }, strength: { level: 1, estimated1RmKg: { squat: 100 } } } }));
+        });
+
         it('a coach cannot publish a plan header without its content, far ahead in number, or dated in the future', async () => {
             const publish = (id: string, revision: number, options: { importedAt?: string; without?: 'revision' | 'activation' } = {}) => coachCommit('plan', id, (b, db) => {
                 const importedAt = options.importedAt ?? ISO;
@@ -370,7 +383,10 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             });
             await assertFails(move('m1'));
             await assertFails(move('m2', { autoShift: { missedSince: '2027-01-04', shiftedOn: '2027-01-05', eventId: 'e1' } }));
+            await assertFails(move('m2b', { setBy: {} }));
             await assertSucceeds(move('m3', {}));
+            // The same time stamp would hide the change from a screen that is already open.
+            await assertFails(coachCommit('schedule', 'm4', (b, db) => b.set(doc(db, `${revisionPath(1)}/placement/current`), overlay(1, 2))));
         });
 
         it('coach history must say coach; an athlete can never claim to be one', async () => {

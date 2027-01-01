@@ -682,7 +682,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
             )}
             {planImportRepairOffered && unreadablePlanId && (
               <RecoveryAction label="Remove unreadable plan" confirmLabel="Remove"
-                question="The app stops using this plan. Your logged training and any other plans stay. This cannot be undone here."
+                question="The app stops using this plan. Your logged training and any other plans stay. This cannot be undone. Import the corrected plan with a new plan ID."
                 onConfirm={async () => { await externalPlanService.removePlan(userId, unreadablePlanId); await loadPlanData(); }} />
             )}
             <button type="button" className="plan-retry-btn" onClick={loadPlanData}>

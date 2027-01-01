@@ -3,9 +3,10 @@
  * Each transaction reads a document the other writes, so whichever commits second sees the first:
  * a move reads the start's slot lock; a start reads the plan's overlay and metadata.
  */
-import { doc, type Firestore, type Transaction } from 'firebase/firestore';
+import { doc, type DocumentData, type Firestore, type Transaction } from 'firebase/firestore';
 import { validateExternalPlanPlacement } from '../engine/validation';
 import type { SessionSourceRef } from '../sessions/models';
+import { addDaysToLocalDateString } from '../utils/localDate';
 import { SessionMovedError, SessionStartedError } from './errors';
 import { currentPlacementMeta } from './placementMeta';
 
@@ -30,18 +31,30 @@ export async function assertNotStarted(transaction: Transaction, db: Firestore, 
     }));
 }
 
-/** True when a newer revision of the plan already governs `date`, so this one is out of date. */
+/**
+ * True when a newer revision of the plan already governs `date`, so this one is out of date.
+ * Mirrors `resolveActivePlanState`: a newer revision whose own weeks do not include the date, or
+ * that took effect earlier than this one, leaves this one in charge.
+ */
 async function isReplaced(transaction: Transaction, db: Firestore, userId: string,
     { planId, revision }: { planId: string; revision: number }, date: string): Promise<boolean> {
     const plan = ['users', userId, 'external_plans', planId] as const;
-    const [header, next] = await Promise.all([
+    const [header, next, own] = await Promise.all([
         transaction.get(doc(db, ...plan)),
         // The newest revision may start later than the one after this.
         transaction.get(doc(db, ...plan, 'activations', String(revision + 1))),
+        transaction.get(doc(db, ...plan, 'activations', String(revision))),
     ]);
-    const governsFrom = (from: unknown): boolean => typeof from === 'string' && from <= date;
-    return (header.exists() && header.data().revision > revision && governsFrom(header.data().supersededFrom))
-        || (next.exists() && governsFrom(next.data().effectiveFrom));
+    const ownFrom: string = own.exists() ? own.data().effectiveFrom : '';
+    const isInEffect = (from: unknown): boolean => typeof from === 'string' && from <= date && from >= ownFrom;
+    const covers = ({ startDate, weekCount }: DocumentData): boolean => startDate <= date
+        && date <= addDaysToLocalDateString(startDate, weekCount * 7 - 1);
+    const latest = header.data();
+    if (!latest || latest.revision <= revision) return false;
+    if (isInEffect(latest.supersededFrom ?? latest.startDate) && covers(latest)) return true;
+    if (latest.revision === revision + 1 || !next.exists() || !isInEffect(next.data().effectiveFrom)) return false;
+    const nextPlan = await transaction.get(doc(db, ...plan, 'revisions', String(revision + 1)));
+    return nextPlan.exists() && covers(nextPlan.data());
 }
 
 /**

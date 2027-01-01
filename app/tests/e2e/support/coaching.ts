@@ -60,6 +60,11 @@ export async function seedCoachMove(athlete: E2EAthlete, placement: ExternalPlan
   await seedWithRulesDisabled(db => setDoc(doc(db, 'users', athlete.userId, 'external_plans', planId, 'revisions', String(revision), 'placement_meta', 'current'), meta));
 }
 
+/** Overwrites preference fields directly, as a client that skips the app's checks could. */
+export async function seedRawPreferences(athlete: E2EAthlete, fields: Record<string, unknown>): Promise<void> {
+  await seedWithRulesDisabled(db => setDoc(doc(db, 'users', athlete.userId, 'preferences', 'profile'), fields, { merge: true }));
+}
+
 /** A coach signed in on their own device, on the My athletes screen. */
 export async function openCoachDevice(browser: Browser, coach?: E2EAthlete): Promise<{ page: Page; coach: E2EAthlete }> {
   const account = coach ?? await provisionAthlete();
