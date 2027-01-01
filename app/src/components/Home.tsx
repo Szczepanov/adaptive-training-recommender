@@ -79,6 +79,7 @@ import { LaterDayFollowupCard, type LaterDayFollowupTarget } from './session/Lat
 import { GarminSyncNowButton } from './GarminSyncNowButton';
 import { DataConfidenceIndicator } from './DataConfidenceIndicator';
 import { MorningDecisionCard } from './MorningDecisionCard';
+import { PlanNotice, type PlanChanges } from './PlanNotice';
 import { LedgerTodayCard } from './LedgerTodayCard';
 import { HealthAnomalyCard } from './HealthAnomalyCard';
 import type { HealthAnomalyAssessmentRevision } from '../derived/flags/illnessAnomaly/healthAnomalyModels';
@@ -128,6 +129,8 @@ interface HomeProps {
   onViewData?: () => void;
   onCapabilityMaintenanceResolved?: (userId: string, date: string, result: CapabilityMaintenanceResult | null) => void;
   healthAnomalyRevision?: HealthAnomalyAssessmentRevision | null;
+  /** Coach changes and automatic moves (ADR-0055); absent for accounts that use neither. */
+  planChanges?: PlanChanges;
   /** Launches today's immutable session binding through the source-neutral runner. */
   onStartSession?: (binding: SessionReferenceBinding, options?: { allowDuplicateCompleted?: boolean }) => void | Promise<void>;
 }
@@ -149,7 +152,7 @@ function verifySessionBindingReplay(userId: string, saved: DailyRecommendation |
  * fail-closed, while non-authoritative forecast failures are isolated so they cannot
  * hide an otherwise valid current-day decision.
  */
-export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabilityMaintenanceResolved, healthAnomalyRevision }: HomeProps) {
+export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabilityMaintenanceResolved, healthAnomalyRevision, planChanges }: HomeProps) {
   const WEEK_AHEAD_DAYS = 7;
   const [decisionInput, setDecisionInput] = useState<ComposedDailyDecisionInput | null>(null);
   const [recommendation, setRecommendation] = useState<Recommendation | null>(null);
@@ -1720,6 +1723,15 @@ export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabil
             />
           )}
 
+          {planChanges && decisionInput?.date && (
+            <PlanNotice
+              userId={userId}
+              date={decisionInput.date}
+              activePlan={activeExternalPlan}
+              changes={planChanges}
+            />
+          )}
+
           {isLedgerMode ? (
             <LedgerTodayCard
               userId={userId}
@@ -1727,6 +1739,7 @@ export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabil
               activeExternalPlan={activeExternalPlan}
               sessions={allTodayImportedSessions}
               todayCheckIn={decisionInput?.subjectiveCheckin ?? null}
+              hasCoach={planChanges?.hasCoach ?? false}
               onNavigate={onNavigate}
               onStartSession={onStartSession}
             />

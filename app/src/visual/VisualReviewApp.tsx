@@ -25,7 +25,7 @@ interface VisualReviewAppProps {
 
 function mapScreenToVisual(s: Screen): VisualScreen {
   if (s === 'sessions') return 'session';
-  if (s === 'brief' || s === 'testing') return 'home';
+  if (s === 'brief' || s === 'testing' || s === 'coach') return 'home';
   if (s === 'plan') return 'plan';
   return s;
 }

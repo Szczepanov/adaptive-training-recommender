@@ -22,6 +22,12 @@ Newcomer onboarding currently follows this rule through
 - code must not migrate that global value to whichever user signs in next, because its owner
   cannot be determined safely.
 
+`app/src/utils/planNoticeStorage.ts` does the same for dismissed plan notices and "I did not do it" answers
+(`adaptive_training_plan_notices_<uid>`).
+
+A coach's browser must never store an athlete's data: no `localStorage`, `sessionStorage` or address parameter
+(ADR-0055). Plan drafts and the selected athlete live in memory only.
+
 ## In-memory React state
 
 `app/src/main.tsx` renders `AccountScopedApp`, and `app/src/AccountScopedApp.tsx` keys `App`
@@ -36,6 +42,9 @@ state updates target the unmounted old `App` instance rather than the new accoun
 
 Individual screen keys and explicit reset/cancellation guards remain useful defense in depth,
 especially for date-scoped state and asynchronous reads.
+
+`AthleteWorkspace` is keyed by athlete, so a coach never carries one athlete's state into another's screen. It
+releases retained reads when it closes, and `CoachHome` does the same when the coach leaves the section.
 
 ## Service boundary
 

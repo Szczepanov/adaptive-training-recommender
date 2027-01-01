@@ -1,0 +1,45 @@
+.plan-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  border-radius: var(--radius-control);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.plan-notice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.plan-notice-actions button,
+.plan-notice-actions input {
+  min-height: var(--touch-target-min);
+  padding: 0.4rem 0.9rem;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  border-radius: var(--radius-control);
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.plan-notice-actions .plan-notice-dismiss {
+  background: transparent;
+}
+
+.plan-notice .plan-notice-error {
+  flex-basis: 100%;
+  color: #fca5a5;
+}

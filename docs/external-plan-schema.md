@@ -179,6 +179,11 @@ Multiple sessions authored for the same `preferredDay` (e.g. an easy aerobic rid
 | `reschedule_within_week` | Try a later open day in the same week, then drop. |
 | `carry_forward` | Push to the next available day even into the following week. Reserve for genuinely key work. |
 
+With **automatic shift** on ([ADR-0055](./adr/0055-athlete-granted-coach-access.md)), `drop` still drops the session,
+and the other two both mean "move": the missed session and the ones after it move to later allowed training days, in
+order. A missed `fixed` session stays where it was. This is the one case where a move is applied without asking first;
+the athlete sees a notice and can undo it. Automatic shift is off unless the athlete or their coach turns it on.
+
 Per-session `ifMissed` is the point. Whether a missed threshold session should be chased
 or written off is exactly the judgement the authoring AI is good at and the app should
 not guess. It is also the field most worth reviewing by hand after import.

@@ -31,7 +31,7 @@
           && data.createdAt is string;
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidExecutionPrescription(userId, prescriptionHash);
     }
 
@@ -184,7 +184,7 @@ function hasValidChoiceSupersession(userId, executionId, entryId) {
           );
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidSessionExecutionLock(userId)
         && sessionExecutionLockTargetsInProgress(userId, request.resource.data);
       allow update: if canUpdateSessionExecutionLock(userId);
@@ -401,7 +401,7 @@ function hasValidChoiceSupersession(userId, executionId, entryId) {
           );
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidSessionExecution(userId, executionId)
         && (!('occurrenceId' in request.resource.data)
           || !existsAfter(/databases/$(database)/documents/users/$(userId)/session_occurrences/$(request.resource.data.occurrenceId))
@@ -410,7 +410,7 @@ function hasValidChoiceSupersession(userId, executionId, entryId) {
       allow delete: if isOwner(userId) && resource.data.state == 'in_progress';
 
       match /entries/{entryId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create, update, delete: if isOwner(userId)
           && exists(/databases/$(database)/documents/users/$(userId)/session_executions/$(executionId))
           && get(/databases/$(database)/documents/users/$(userId)/session_executions/$(executionId)).data.state == 'in_progress'
@@ -449,7 +449,7 @@ function hasValidChoiceSupersession(userId, executionId, entryId) {
       // 'completed'/'abandoned' transition commits (the hook awaits this write first),
       // so 'in_progress' remains the correct gate here, matching /entries/ above.
       match /restEvents/{restEventId} {
-        allow read: if isOwner(userId);
+        allow read: if canRead(userId);
         allow create: if isOwner(userId)
           && exists(/databases/$(database)/documents/users/$(userId)/session_executions/$(executionId))
           && get(/databases/$(database)/documents/users/$(userId)/session_executions/$(executionId)).data.state == 'in_progress'

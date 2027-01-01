@@ -26,6 +26,6 @@
           && (!('baselineWindow' in d) || (isBoundedString(d.baselineWindow, 512)))
           && d.inputs is list && d.inputs.size() <= 16;
       }
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidFlagRevision();
     }

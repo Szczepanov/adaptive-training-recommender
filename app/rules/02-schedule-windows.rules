@@ -121,7 +121,7 @@
           && hasNonOverlappingScheduleWindowManifestEntries(data.windows);
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidScheduleWindowManifest(userId, date)
         && request.resource.data.revision == 1;
       allow update: if hasValidScheduleWindowManifest(userId, date)
@@ -132,5 +132,5 @@
     // Retired sibling documents remain readable for forensic/migration purposes but no
     // client can create, mutate, or delete one and bypass the manifest invariant.
     match /users/{userId}/schedule_windows/{windowId} {
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
     }

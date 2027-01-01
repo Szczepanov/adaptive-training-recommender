@@ -64,9 +64,9 @@
             ));
       }
 
-      allow read: if isOwner(userId);
-      allow create: if hasOwnedUserId(userId) && hasValidGoalTaper() && hasValidGoalPerformanceTarget();
-      allow update: if keepsOwnership(userId) && keepsCreatedAt() && hasValidGoalTaper() && hasValidGoalPerformanceTarget();
+      allow read: if canRead(userId);
+      allow create: if hasWritableUserId(userId, ['goals']) && hasValidGoalTaper() && hasValidGoalPerformanceTarget();
+      allow update: if hasWritableUserId(userId, ['goals']) && resource.data.userId == userId && keepsCreatedAt() && hasValidGoalTaper() && hasValidGoalPerformanceTarget();
       allow delete: if isOwner(userId);
     }
 
@@ -141,7 +141,7 @@
           && hasValidOptionalCatalogId(data, 'workoutId');
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidFixedActivity(userId);
       allow update: if hasValidFixedActivity(userId)
         && keepsOwnership(userId)
@@ -189,7 +189,7 @@
     }
 
     match /users/{userId}/constraints/{constraintId} {
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       // Server-managed: client writes denied by default.
     }
 
@@ -201,9 +201,35 @@
             && data.unavailableModalities.hasOnly(['Running', 'Cycling', 'Swimming', 'Walking', 'Strength', 'Field', 'Mobility', 'Cross Training', 'Rowing']));
       }
 
-      allow read: if isOwner(userId);
+      // ADR-0055: a coach may change weight and maxes, and only to values the athlete's app can
+      // show and save again.
+      function hasReadableCoachEdit() {
+        let data = request.resource.data;
+        let profile = data.get('performanceProfile', {});
+        let before = resource.data.get('performanceProfile', {});
+        let strength = profile.get('strength', {});
+        let sources = profile.get('targetSources', {});
+        return data.diff(resource.data).affectedKeys()
+            .hasOnly(['performanceProfile', 'defaultWeekdayTimeMin', 'defaultWeekendTimeMin', 'updatedAt'])
+          && data.get('defaultWeekdayTimeMin', 45) is int && data.get('defaultWeekendTimeMin', 60) is int
+          && profile.diff(before).affectedKeys()
+            .hasOnly(['weightKg', 'weightMeasuredAt', 'targetSources', 'estimated1RmKg', 'estimated1RmSources', 'strength'])
+          && strength.diff(before.get('strength', {})).affectedKeys().hasOnly(['estimated1RmKg'])
+          && (profile.get('weightKg', null) == null || profile.weightKg is number)
+          && (profile.get('weightMeasuredAt', null) == null || profile.weightMeasuredAt is string)
+          && sources.keys().hasOnly(['ftpWatts', 'thresholdPaceSecPerKm', 'lthrBpm', 'cyclingLthr', 'runningLthr', 'weightKg', 'bodyFatPct'])
+          && sources.values().hasOnly(['garmin', 'manual', 'coach', 'derived'])
+          && profile.get('estimated1RmKg', {}) is map
+          && profile.get('estimated1RmSources', {}) is map
+          && strength.get('estimated1RmKg', {}) is map;
+      }
+
+      allow read: if canRead(userId);
       allow create: if hasOwnedUserId(userId) && hasValidUnavailableModalities(request.resource.data);
-      allow update: if keepsOwnership(userId) && keepsCreatedAt()
+      allow update: if hasWritableUserId(userId, ['setup', 'maxes'])
+        && resource.data.userId == userId
+        && keepsCreatedAt()
+        && (isOwner(userId) || hasReadableCoachEdit())
         && hasValidUnavailableModalities(request.resource.data);
     }
 
@@ -212,25 +238,42 @@
         return injuries is list && injuries.size() <= 20;
       }
 
-      allow read: if isOwner(userId);
+      // ADR-0055: what parseTrainingSettings requires of the parts a coach may write. Settings
+      // it cannot read block every later save, including the athlete's own.
+      function hasReadableSetup() {
+        let data = request.resource.data;
+        return data.equipment.keys().hasAll(['free_weights', 'cable_machine', 'treadmill', 'indoor_bike', 'pullup_bar'])
+          && data.equipment.values().hasOnly([true, false])
+          && data.guardrails.keys().hasAll(['avoid_high_impact', 'avoid_heavy_lower_body', 'avoid_overhead_pressing', 'avoid_heavy_spinal_loading'])
+          && data.guardrails.values().hasOnly([true, false])
+          && data.defaults.keys().hasAll(['weekdayMaxMinutes', 'weekendMaxMinutes'])
+          && data.defaults.environment in ['indoor', 'outdoor', 'either'];
+      }
+
+      allow read: if canRead(userId);
       allow create: if hasOwnedUserId(userId)
         && request.resource.data.schemaVersion in [2, 3]
         && (!('injuries' in request.resource.data) || hasValidInjuryList(request.resource.data.injuries))
         && (!('injuryHistory' in request.resource.data) || request.resource.data.injuryHistory is list);
-      allow update: if keepsOwnership(userId)
+      // A coach edits only the training setup, never the recovery epoch, migration state or
+      // recovery preference that the same document also holds.
+      allow update: if hasWritableUserId(userId, ['setup'])
+        && resource.data.userId == userId
         && keepsCreatedAt()
+        && (isOwner(userId) || (hasReadableSetup() && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['schemaVersion', 'equipment', 'guardrails', 'injuries', 'injuryHistory', 'defaults', 'updatedAt'])))
         && request.resource.data.schemaVersion in [2, 3]
         && (!('injuries' in request.resource.data) || hasValidInjuryList(request.resource.data.injuries))
         && (!('injuryHistory' in request.resource.data) || request.resource.data.injuryHistory is list);
     }
 
     match /users/{userId}/daily_recovery_snapshots/{date} {
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       // Server-managed: client writes denied by default.
     }
 
     match /users/{userId}/activities/{activityId} {
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       // Server-managed: client writes denied by default.
     }
 
@@ -334,7 +377,7 @@
           && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
       }
 
-      allow read: if isOwner(userId);
+      allow read: if canRead(userId);
       allow create: if hasValidStrengthSession(userId, sessionId)
         && request.resource.data.state == 'in_progress'
         // Queued execution/lock batches must not launch a primary after replacement

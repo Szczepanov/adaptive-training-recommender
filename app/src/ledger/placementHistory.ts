@@ -40,6 +40,10 @@ export interface PlacementEvent {
      */
     previousState?: 'invalid';
     previousStateReason?: PlacementPreviousStateReason;
+    /** Who made the change (ADR-0055). Absent means the athlete. */
+    origin?: 'athlete' | 'coach' | 'auto_shift';
+    /** UID of the writer; present with `origin`. */
+    changedBy?: string;
 }
 
 /** True when the event's `previous` snapshot is a recorded state rather than an unknown one. */

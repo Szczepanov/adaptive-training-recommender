@@ -1,0 +1,192 @@
+.plan-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.plan-editor *,
+.plan-overlay * {
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+:where(.plan-editor) button,
+:where(.plan-editor) input,
+:where(.plan-editor) select,
+:where(.plan-editor) summary,
+:where(.plan-overlay) button,
+:where(.plan-overlay) input,
+:where(.plan-overlay) select {
+    min-height: 44px;
+}
+
+:where(.plan-editor) button,
+.plan-overlay .plan-actions button {
+    min-width: 44px;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    background: #1e293b;
+    color: #f8fafc;
+    cursor: pointer;
+}
+
+.plan-editor button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.plan-editor .plan-primary,
+.plan-overlay .plan-actions .plan-primary {
+    border-color: #2563eb;
+    background: #2563eb;
+    font-weight: 600;
+}
+
+.plan-overlay .plan-actions .plan-danger {
+    border-color: #ef4444;
+    color: #fecaca;
+}
+
+:where(.plan-editor) input,
+:where(.plan-editor) select,
+:where(.plan-editor) textarea,
+.plan-overlay .plan-dialog > label input,
+.plan-grid input,
+.plan-grid select {
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 1rem;
+}
+
+.plan-actions > label,
+.plan-overlay .plan-dialog > label,
+.plan-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.plan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.plan-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0.5rem;
+}
+
+.plan-panel,
+.plan-week {
+    padding: 0.75rem;
+    border: 1px solid #334155;
+    border-radius: 8px;
+}
+
+.plan-week > summary {
+    cursor: pointer;
+    font-weight: 600;
+    line-height: 44px;
+}
+
+.plan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.plan-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+}
+
+.plan-day-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.plan-session {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem;
+    border-left: 3px solid #3b82f6;
+}
+
+.plan-muted {
+    color: #94a3b8;
+    font-size: 0.85rem;
+}
+
+.plan-warning {
+    color: #fbbf24;
+}
+
+.plan-footer {
+    position: sticky;
+    bottom: 0;
+    padding: 0.5rem 0;
+    background: #0f172a;
+}
+
+.plan-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    background: rgba(2, 6, 23, 0.75);
+}
+
+.plan-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: 100%;
+    max-width: 650px;
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 1rem;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    background: #0f172a;
+    color: #f8fafc;
+}
+
+.plan-session-dialog.manual-session-builder {
+    padding: 1rem;
+}
+
+/* The overlay is a flex column, so its children must not shrink into each other. */
+.plan-session-dialog > * {
+    flex-shrink: 0;
+}
+
+.plan-dialog-footer {
+    position: sticky;
+    bottom: -1rem;
+    padding: 0.5rem 0;
+    background: #0f172a;
+}

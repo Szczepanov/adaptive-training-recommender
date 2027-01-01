@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeContentHash } from '../engine/externalPlanHash';
-const reads = vi.hoisted(() => ({ ids: vi.fn(), header: vi.fn(), activations: vi.fn(), revision: vi.fn(), placement: vi.fn(), fixed: vi.fn() }));
+const reads = vi.hoisted(() => ({ ids: vi.fn(), header: vi.fn(), activations: vi.fn(), revision: vi.fn(), placement: vi.fn(), meta: vi.fn(), fixed: vi.fn() }));
 vi.mock('./externalPlanService', async () => ({
     computeContentHash: (await import('../engine/externalPlanHash')).computeContentHash,
     externalPlanService: {
         listPlanIds: reads.ids, getHeaderState: reads.header, getActivationState: reads.activations,
-        getRevisionState: reads.revision, getPlacementState: reads.placement,
+        getRevisionState: reads.revision, getPlacementState: reads.placement, getPlacementMeta: reads.meta,
     },
 }));
 vi.mock('./fixedActivityService', () => ({ fixedActivityService: { getActivitiesInRangeState: reads.fixed } }));
@@ -47,6 +47,7 @@ describe('readPlannedSchedule', () => {
         vi.resetAllMocks();
         reads.activations.mockResolvedValue(available([]));
         reads.placement.mockResolvedValue({ status: 'MISSING' });
+        reads.meta.mockResolvedValue(null);
         reads.fixed.mockResolvedValue(available([]));
         await seedPlans([{ plan: basePlan, importedAt: '2026-11-10T08:00:00Z' }]);
     });
@@ -193,6 +194,26 @@ describe('readPlannedSchedule', () => {
             ['s-today', '2026-11-22', 'moved', true], ['s-next', '2026-11-24', 'dropped', true],
             ['s-late', '2026-12-03', 'planned', false],
         ]);
+    });
+
+    it('does not count dates set by a coach or the automatic shift as the athlete’s own change (ADR-0055)', async () => {
+        reads.placement.mockResolvedValue(available({ planId: 'plan-1', revision: 1, assignments: [
+            { sessionId: 's-today', date: '2026-11-22', status: 'moved' },
+            { sessionId: 's-next', date: '2026-11-25', status: 'moved' },
+            { sessionId: 's-late', date: '2026-12-04', status: 'moved' },
+        ] }));
+        reads.meta.mockResolvedValue({ setBy: { 's-today': 'auto_shift', 's-next': 'coach' } });
+        const changed = (await read()).data.flatMap(row => (row.kind === 'session' ? [[row.sessionId, row.changedByAthlete]] : []));
+        expect(changed).toEqual([['s-today', false], ['s-next', false], ['s-late', true]]);
+    });
+
+    it('leaves who changed a session unknown when that record cannot be read', async () => {
+        reads.placement.mockResolvedValue(available({ planId: 'plan-1', revision: 1, assignments: [
+            { sessionId: 's-today', date: '2026-11-22', status: 'moved' }] }));
+        reads.meta.mockRejectedValue(new Error('unreadable'));
+        const rows = (await read()).data.flatMap(row => (row.kind === 'session' ? [row] : []));
+        expect(rows[0]).not.toHaveProperty('changedByAthlete');
+        expect(rows[1]).toMatchObject({ sessionId: 's-next', changedByAthlete: false });
     });
 
     it('follows the governing plan per date when a newer plan overlaps', async () => {

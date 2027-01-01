@@ -7,6 +7,7 @@ import {
     waitForPendingWrites,
     collection,
     getDocs,
+    getDocsFromServer,
     query,
     where,
     orderBy,
@@ -40,6 +41,7 @@ import { commitDiaryWrite, type DiaryWriteOptions } from './sessionDiaryWrite';
 import { readDiaryReceipts, removeDiaryReceipt, saveDiaryReceipt } from './sessionDiaryReceipts';
 import { canonicalizeJson } from '../utils/canonicalJson';
 import { overlayQueuedDiaryState } from '../sessions/sessionDiaryResume';
+import { assertStillPlanned, occurrenceSlotKey } from '../planShift/sessionStartGuard';
 
 export type TerminalTransitionResult =
     | { status: 'transitioned'; execution: SessionExecution }
@@ -183,7 +185,7 @@ export class SessionExecutionService {
      */
     private executionSlotKey(params: { date: string; occurrenceId?: string; prescriptionHash?: string }): string {
         return params.occurrenceId
-            ? `occ_${params.date}_${encodeURIComponent(params.occurrenceId)}`
+            ? occurrenceSlotKey(params.date, params.occurrenceId)
             : params.prescriptionHash
                 ? `rx_${params.date}_hash:${encodeURIComponent(params.prescriptionHash)}`
                 : `rx_${params.date}_nohash`;
@@ -413,6 +415,8 @@ export class SessionExecutionService {
                     // doc remains as history, matching the pre-#663 behavior.
                 }
 
+                await assertStillPlanned(transaction, this.db, userId,
+                    { source: params.sessionSource, date: params.date, occurrenceId: params.occurrenceId });
                 const { execution, lock } = this.buildExecutionClaim(userId, executionId, params);
                 transaction.set(this.executionRef(userId, executionId), execution);
                 transaction.set(lockDocRef, lock);
@@ -986,6 +990,22 @@ export class SessionExecutionService {
             else invalidRecords++;
         }
         return { executions, invalidRecords, truncated: snap.docs.length > maxRecords };
+    }
+
+    /**
+     * Every execution dated from `from` through `through`, or null when one cannot be read. From
+     * the server: a stale cache would make a finished session look missed (ADR-0055).
+     */
+    async getAllExecutionsFromServer(userId: string, from: string, through: string): Promise<SessionExecution[] | null> {
+        const snapshot = await getDocsFromServer(query(collection(this.db, 'users', userId, 'session_executions'),
+            where('date', '>=', from), where('date', '<=', through), orderBy('date', 'asc')));
+        const executions: SessionExecution[] = [];
+        for (const item of snapshot.docs) {
+            const parsed = parseSessionExecutionDocument(item.data(), item.ref.path);
+            if (parsed.status !== 'AVAILABLE' || parsed.data.executionId !== item.id) return null;
+            executions.push(parsed.data);
+        }
+        return executions;
     }
 
     async getExecutionsInRange(

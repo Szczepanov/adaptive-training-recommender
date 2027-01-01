@@ -1,5 +1,9 @@
-import { deleteField, doc, setDoc, type WriteBatch } from 'firebase/firestore';
-import { getDocRetained } from './firestoreReadRetention';
+import { deleteField, doc, runTransaction, setDoc, type WriteBatch } from 'firebase/firestore';
+import { getDocRetained, releaseRetainedReads } from './firestoreReadRetention';
+import { stageCoachChange, type CoachWriteContext } from '../coaching/coachWrite';
+import { AthleteProfileMissingError } from '../coaching/errors';
+import { applyEstimated1RmEdit } from '../components/preferences/estimated1RmEdit';
+import type { AthletePerformanceProfile } from '../workouts/models';
 import { getDb } from '../firebase';
 import type { StrengthSession, UserPreferences } from '../engine/models';
 import type { DataState } from '../engine/dataState';
@@ -21,6 +25,45 @@ function withClearedEstimated1Rms(prefs: UserPreferences, clearedIds: readonly s
             strength: { ...profile?.strength, estimated1RmKg: { ...profile?.strength?.estimated1RmKg, ...deletions } },
             estimated1RmSources: { ...profile?.estimated1RmSources, ...deletions },
         },
+    };
+}
+
+const isMissing = (value: unknown): value is null | undefined => value === null || value === undefined;
+
+/** Whether the profile is safe to show and to save: nothing in it blocks every later save. */
+export function isReadableProfile(prefs: UserPreferences): boolean {
+    const profile: AthletePerformanceProfile | undefined = prefs.performanceProfile;
+    if (profile === undefined) return true;
+    if (validatePreferences(prefs).errors.some(error => error.field.startsWith('performanceProfile'))) return false;
+    const maxes = profile.strength?.estimated1RmKg;
+    return [profile.weightKg, profile.bodyFatPct].every(value => isMissing(value) || typeof value === 'number')
+        && (isMissing(profile.weightMeasuredAt) || typeof profile.weightMeasuredAt === 'string')
+        && (isMissing(maxes) || (typeof maxes === 'object' && Object.values(maxes).every(value => typeof value === 'number' && value > 0)));
+}
+
+/** What a coach may change in an athlete's preferences (ADR-0055). */
+export interface CoachPreferencesEdit {
+    defaultWeekdayTimeMin?: number;
+    defaultWeekendTimeMin?: number;
+    /** Applied to the profile as stored at commit time, not to the copy the coach loaded. */
+    performanceProfile?: (current: AthletePerformanceProfile) => AthletePerformanceProfile;
+    clearedEstimated1RmIds?: readonly string[];
+}
+
+/** The top-level fields this edit touches; the rules reject any other key in the diff. */
+function coachEditedFields(current: UserPreferences, edit: CoachPreferencesEdit, nowIso: string) {
+    const cleared = edit.clearedEstimated1RmIds ?? [];
+    let profile: AthletePerformanceProfile | undefined;
+    if (edit.performanceProfile || cleared.length > 0) {
+        const stored = current.performanceProfile ?? {};
+        const edited = edit.performanceProfile ? edit.performanceProfile(stored) : stored;
+        // The whole profile field is replaced, so dropping a key really removes it.
+        profile = cleared.reduce((next, id) => applyEstimated1RmEdit(next, id, '', nowIso, 'coach'), edited);
+    }
+    return {
+        ...(edit.defaultWeekdayTimeMin !== undefined ? { defaultWeekdayTimeMin: edit.defaultWeekdayTimeMin } : {}),
+        ...(edit.defaultWeekendTimeMin !== undefined ? { defaultWeekendTimeMin: edit.defaultWeekendTimeMin } : {}),
+        ...(profile !== undefined ? { performanceProfile: profile } : {}),
     };
 }
 
@@ -126,6 +169,53 @@ export class PreferencesService {
             console.error('Error upserting preferences:', error);
             throw error;
         }
+    }
+
+    /**
+     * A coach's edit (ADR-0055): re-reads inside a transaction, so an athlete's concurrent
+     * change to another field survives, and writes only the edited fields.
+     */
+    async updateAsCoach(userId: string, edit: CoachPreferencesEdit, context: CoachWriteContext): Promise<UserPreferences> {
+        const docRef = doc(getDb(), 'users', userId, this.collectionPath, this.singletonDocId);
+        const updated = await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(docRef);
+            if (!snapshot.exists()) throw new AthleteProfileMissingError();
+            const current = snapshot.data() as UserPreferences;
+            const updatedAt = new Date().toISOString();
+            const fields = coachEditedFields(current, edit, updatedAt);
+            if (Object.keys(fields).length === 0) throw new Error('No preference change to save');
+
+            const merged = { ...current, ...fields, updatedAt };
+            const validation = validatePreferences(merged);
+            if (!validation.isValid || merged.userId !== userId) {
+                const errorMessages = validation.errors.map(e => `${e.field}: ${e.message}`).join('; ');
+                throw new Error(`Validation failed: ${errorMessages || 'preferences belong to another user'}`);
+            }
+
+            transaction.update(docRef, { ...fields, updatedAt });
+            stageCoachChange(transaction, userId, context);
+            return merged;
+        });
+        releaseRetainedReads();
+        return updated;
+    }
+
+    /** The owner's way out of a profile that cannot be read: keeps every part that can be. */
+    async resetUnreadableProfile(userId: string): Promise<void> {
+        const docRef = doc(getDb(), 'users', userId, this.collectionPath, this.singletonDocId);
+        await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(docRef);
+            const stored = snapshot.data() as UserPreferences | undefined;
+            if (!stored || isReadableProfile(stored)) return;
+            const parts = stored.performanceProfile;
+            const entries = typeof parts === 'object' && parts !== null ? Object.entries(parts) : [];
+            const performanceProfile = entries.reduce<AthletePerformanceProfile>((kept, [key, value]) => {
+                const next = { ...kept, [key]: value };
+                return isReadableProfile({ ...stored, performanceProfile: next }) ? next : kept;
+            }, {});
+            transaction.update(docRef, { performanceProfile, updatedAt: new Date().toISOString() });
+        });
+        releaseRetainedReads();
     }
 
     /**

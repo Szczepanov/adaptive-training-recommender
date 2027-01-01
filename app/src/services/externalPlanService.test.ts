@@ -438,6 +438,29 @@ describe('ExternalPlanService', () => {
             .rejects.toThrow(/Cannot replace/);
     });
 
+    it('writes exactly what it did before coach access when no new argument is given', async () => {
+        vi.useFakeTimers({ now: Date.parse('2026-08-17T10:00:00.000Z') });
+        try {
+            const service = new ExternalPlanService();
+            await service.import('u1', plan());
+            expect(Object.fromEntries(firestore.transactions.at(-1)!.stagedWrites.map(write =>
+                [write.path.replace('users/u1/external_plans/autumn-block', ''), Object.keys(write.data as object).sort()]))).toEqual({
+                '': ['contentHash', 'importedAt', 'planId', 'revision', 'startDate', 'supersededFrom', 'title', 'updatedAt', 'userId', 'weekCount'],
+                '/revisions/1': ['planId', 'revision', 'schema', 'sessions', 'startDate', 'title', 'weekCount'],
+                '/activations/1': ['activatedAt', 'contentHash', 'effectiveFrom', 'planId', 'revision', 'userId'],
+            });
+            await service.savePlacement('u1', { planId: 'autumn-block', revision: 1,
+                assignments: [{ sessionId: 'w1-a', date: '2026-08-19', status: 'moved' }] });
+            const [overlay, event, ...others] = firestore.transactions.at(-1)!.stagedWrites;
+            expect(others).toEqual([]);
+            expect(overlay.data).not.toHaveProperty('setBy');
+            expect(event.data).not.toHaveProperty('origin');
+            expect(event.data).not.toHaveProperty('changedBy');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('preserves unknown legacy successors across unrelated saves and history reads', async () => {
         const service = new ExternalPlanService();
         const path = 'users/u1/external_plans/autumn-block/revisions/1/placement/current';

@@ -10,6 +10,7 @@ import {
   type ActiveExternalPlan,
   type GovernedPlanDay,
 } from '../services/activeExternalPlanService';
+import { PlacementChangedError } from '../planShift/errors';
 import { externalPlanService } from '../services/externalPlanService';
 import { fixedActivityService } from '../services/fixedActivityService';
 import { planBlockService } from '../services/planBlockService';
@@ -62,6 +63,7 @@ import { ScheduleWindowsCard } from './schedule/ScheduleWindowsCard';
 import { PlanAuthorityBanner } from './PlanAuthorityBanner';
 import { PlacementOverlayRecoveryCard } from './PlacementOverlayRecoveryCard';
 import type { AuthorityBannerInput } from './planAuthorityBannerRule';
+import { RecoveryAction } from './RecoveryAction';
 import './PlanView.css';
 import type { CapabilityMaintenanceResult } from '../engine/capabilityMaintenance';
 import {
@@ -116,6 +118,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
   // a blank import surface. Offer replacement with a corrected revision rather than claiming
   // that the malformed stored plan itself will be opened for editing.
   const [planImportRepairOffered, setPlanImportRepairOffered] = useState<boolean>(false);
+  const [unreadablePlanId, setUnreadablePlanId] = useState<string | null>(null);
   const [wearableForecastBlock, setWearableForecastBlock] = useState<{
     message: string;
     canResync: boolean;
@@ -236,7 +239,11 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
         userId, today, PLAN_WEEK_DAYS, acts, { degradeInvalidPlacement: true },
       );
       if (weekState.status === 'INVALID' || weekState.status === 'UNAVAILABLE') {
-        if (weekState.status === 'INVALID') setPlanImportRepairOffered(true);
+        if (weekState.status === 'INVALID') {
+          setPlanImportRepairOffered(true);
+          const path = weekState.issues[0]?.documentPath.split('/') ?? [];
+          setUnreadablePlanId(path[2] === 'external_plans' && path[3] ? path[3] : null);
+        }
         setForecastUnavailable(
           weekState.status === 'UNAVAILABLE'
             ? 'Your active coach plan is temporarily unavailable. Check your connection and retry.'
@@ -478,12 +485,19 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
       if (!activePlan) return;
       setWriteError(null);
       try {
-        await externalPlanService.savePlacement(userId, {
-          planId: activePlan.plan.planId,
-          revision: activePlan.plan.revision,
-          assignments,
-        });
+        const change = { planId: activePlan.plan.planId, revision: activePlan.plan.revision, assignments };
+        // An unreadable overlay has no version to compare; resetting it replaces whatever is there.
+        await (activePlan.placementOverlayInvalid
+          ? externalPlanService.savePlacement(userId, change)
+          : externalPlanService.savePlacement(userId, change, {}, { expectedUpdatedAt: activePlan.placement?.updatedAt ?? null }));
       } catch (err) {
+        if (err instanceof PlacementChangedError) {
+          // The automatic shift or a coach changed the dates since this screen loaded.
+          await loadPlanData();
+          onPlanChanged?.();
+          setWriteError('Your plan just changed. Check the new dates and try again.');
+          throw err;
+        }
         console.error('Failed to save external plan placement:', err);
         // A caller with its own error surface (the overlay reset card) reports the failure once.
         if (reportError) setWriteError('That change could not be saved. Check your connection and try again.');
@@ -665,6 +679,11 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
               <button type="button" className="plan-retry-btn" onClick={() => setShowImport(true)}>
                 📥 Import corrected plan
               </button>
+            )}
+            {planImportRepairOffered && unreadablePlanId && (
+              <RecoveryAction label="Remove unreadable plan" confirmLabel="Remove"
+                question="The app stops using this plan. Your logged training and any other plans stay. This cannot be undone. Import the corrected plan with a new plan ID."
+                onConfirm={async () => { await externalPlanService.removePlan(userId, unreadablePlanId); await loadPlanData(); }} />
             )}
             <button type="button" className="plan-retry-btn" onClick={loadPlanData}>
               🔄 Retry

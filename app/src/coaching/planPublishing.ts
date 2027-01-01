@@ -1,0 +1,192 @@
+/** Opens an athlete's current plan for editing and publishes the result as a new revision. */
+import type { ExternalPlacementAssignment, FixedActivity } from '../engine/models';
+import { getDb } from '../firebase';
+import { SessionStartedError } from '../planShift/errors';
+import { openSessionSlots } from '../planShift/planShiftService';
+import { planShift } from '../planShift/planShift';
+import { MAX_PLAN_WEEKS, placementForRevision, rebasePlan } from '../planShift/rebasePlan';
+import { assertNotStarted } from '../planShift/sessionStartGuard';
+import { executionEvidence, readExecutions } from '../planShift/shiftEvidence';
+import { readShiftState, readUpcomingState, startOf, type ShiftState } from '../planShift/shiftState';
+import { activeExternalPlanService, planEndDate, type ActiveExternalPlan } from '../services/activeExternalPlanService';
+import { externalPlanService } from '../services/externalPlanService';
+import { fixedActivityService } from '../services/fixedActivityService';
+import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
+import type { ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
+import { addDaysToLocalDateString } from '../utils/localDate';
+import { coachingSettingsService, effectiveCoachingSettings } from './coachingSettingsService';
+import type { CoachWriteContext } from './coachWrite';
+
+export interface EditablePlan {
+    /** Content of the next revision: shown dates, with missed sessions laid out again. */
+    plan: ExternalTrainingPlanV6;
+    /** The plan the editor started from; a publish is refused if it has changed since. */
+    base: { active: ActiveExternalPlan; placementUpdatedAt: string | null } | null;
+    openedOn: string;
+    effectiveFrom: string;
+    /** Done or started sessions. They keep their date and cannot be edited. */
+    locked: ReadonlySet<string>;
+    completed: ReadonlySet<string>;
+    /** Missed sessions that were given a new date from `effectiveFrom`. */
+    laidOut: readonly string[];
+    /** Missed sessions still on a past date: move or remove them, or they are not shown again. */
+    leftBehind: readonly string[];
+    /** Titles of sessions that had no free day in their week, so they are not in this draft. */
+    unplaced: readonly string[];
+    /** When a different plan takes over. Publishing this one replaces it on any day both cover. */
+    otherPlanFrom: string | null;
+}
+
+export type OpenPlanResult = { kind: 'ready'; draft: EditablePlan } | { kind: 'no_plan' } | { kind: 'incomplete' };
+
+export type PublishResult =
+    | { kind: 'published'; revision: number }
+    | { kind: 'changed' }
+    /** They started a session meanwhile. This draft starts tomorrow and keeps that session as it was. */
+    | { kind: 'started'; draft: EditablePlan }
+    | { kind: 'invalid'; messages: string[] }
+    | { kind: 'failed'; isDenied: boolean };
+
+const tomorrow = (today: string): string => addDaysToLocalDateString(today, 1);
+
+function layOut(state: ShiftState, trainingDays: Parameters<typeof planShift>[0]['trainingDays'], startOn: string) {
+    // The next revision may grow up to 26 weeks, so the current length is not the limit here.
+    // It also takes over from every other revision of this plan, but not from a different plan.
+    return planShift({ ...state.input, plan: { ...state.input.plan, weekCount: MAX_PLAN_WEEKS }, nextEffectiveFrom: state.otherPlanFrom, trainingDays, startOn });
+}
+
+/** True when both are revisions of one plan: only the newer of the two can be built on. */
+export const isSamePlan = (left: ShiftState | null, right: ShiftState | null): boolean =>
+    left !== null && right !== null && left.active.plan.planId === right.active.plan.planId;
+
+export async function openPlanForEditing(athleteId: string, today: string, options: { layOutMissed?: boolean; upcoming?: boolean } = {}): Promise<OpenPlanResult> {
+    const [current, upcoming, settings] = await Promise.all([
+        readShiftState(athleteId, today, { askAboutActivities: false }), readUpcomingState(athleteId, today),
+        coachingSettingsService.getState(athleteId)]);
+    if (current.kind === 'incomplete' || upcoming.kind === 'incomplete') return { kind: 'incomplete' };
+    const now = current.kind === 'ready' ? current.state : null;
+    const next = upcoming.kind === 'ready' ? upcoming.state : null;
+    const state = next && (options.upcoming || !now || isSamePlan(now, next)) ? next : now;
+    if (!state) return { kind: 'no_plan' };
+    if (settings.status === 'UNAVAILABLE') return { kind: 'incomplete' };
+    const { active } = state;
+    const effectiveFrom = state === next ? startOf(active.header) : state.startedToday ? tomorrow(today) : today;
+    const result = options.layOutMissed === false ? null : layOut(state, effectiveCoachingSettings(settings).trainingDays, effectiveFrom);
+    const moved = new Map(result?.kind === 'shift' ? result.assignments.map(item => [item.sessionId, item]) : []);
+    const shown = active.placed.map(item => {
+        const next = moved.get(item.session.id);
+        return next ? { ...item, date: next.date, status: next.status } : item;
+    });
+    const stateOf = (id: string) => state.input.evidence.get(id);
+    const completed = new Set(shown.filter(item => item.status === 'completed').map(item => item.session.id));
+    const locked = new Set([...completed, ...active.placed.map(item => item.session.id)
+        .filter(id => stateOf(id) === 'completed' || stateOf(id) === 'started')]);
+    const wasOpenBefore = (date: string, status: string) => date < today && (status === 'planned' || status === 'moved');
+    const missed = active.placed.filter(item => wasOpenBefore(item.date, item.status) && !locked.has(item.session.id)).map(item => item.session.id);
+    const isLaidOut = (id: string) => (moved.get(id)?.date ?? '') >= effectiveFrom;
+    const isDropped = (id: string) => moved.get(id)?.status === 'dropped';
+    return { kind: 'ready', draft: {
+        plan: rebasePlan(active.plan, shown), base: { active, placementUpdatedAt: active.placement?.updatedAt ?? null },
+        openedOn: today, effectiveFrom, locked, completed,
+        laidOut: missed.filter(isLaidOut), leftBehind: missed.filter(id => !isLaidOut(id) && !isDropped(id)),
+        unplaced: active.plan.sessions.filter(session => !active.placed.some(item => item.session.id === session.id)).map(session => session.title),
+        otherPlanFrom: state.otherPlanFrom,
+    } };
+}
+
+/** What will occupy the plan's days from today on, or null when that cannot be read. */
+async function readFixedActivities(athleteId: string, today: string, plan: ExternalTrainingPlanV6): Promise<FixedActivity[] | null> {
+    const end = planEndDate(plan);
+    if (end < today) return [];
+    const state = await fixedActivityService.getActivitiesInRangeState(athleteId, today, end);
+    return state.status === 'AVAILABLE' ? state.data : state.status === 'MISSING' ? [] : null;
+}
+
+/** A plan that does not exist yet. It never takes over a day on which something was started. */
+export async function openNewPlan(athleteId: string, today: string, plan: ExternalTrainingPlanV6): Promise<EditablePlan> {
+    const started = await readExecutions(athleteId, today, today);
+    if (!started) throw new Error('Today’s training could not be read');
+    const earliest = started.length > 0 ? tomorrow(today) : today;
+    return { plan, base: null, openedOn: today, effectiveFrom: plan.startDate > earliest ? plan.startDate : earliest,
+        locked: new Set(), completed: new Set(), laidOut: [], leftBehind: [], unplaced: [], otherPlanFrom: null };
+}
+
+type StartSlots = Awaited<ReturnType<typeof openSessionSlots>>;
+
+/** Whether a plan may take over today, with the sessions whose start must block the save. */
+async function readToday(athleteId: string, today: string): Promise<{ kind: 'free'; slots: StartSlots } | { kind: 'started' } | { kind: 'unreadable' }> {
+    const [started, active] = await Promise.all([
+        readExecutions(athleteId, today, today), activeExternalPlanService.getActivePlanState(athleteId, today)]);
+    if (!started || (active.status !== 'AVAILABLE' && active.status !== 'MISSING')) return { kind: 'unreadable' };
+    if (started.length > 0) return { kind: 'started' };
+    return { kind: 'free', slots: active.status === 'AVAILABLE' ? await openSessionSlots(athleteId, active.data, today) : [] };
+}
+
+/** Something was started after the draft was opened: start tomorrow and undo edits to that session. */
+async function startTomorrow(athleteId: string, today: string, draft: EditablePlan): Promise<PublishResult> {
+    const { base } = draft;
+    const next = { ...draft, effectiveFrom: tomorrow(today) };
+    if (!base) return { kind: 'started', draft: next };
+    const executions = await readExecutions(athleteId, today, today);
+    if (!executions) return { kind: 'failed', isDenied: false };
+    const evidence = executionEvidence(executions, draft.plan.planId);
+    const stored = new Map(rebasePlan(base.active.plan, base.active.placed).sessions.map(session => [session.id, session]));
+    const isStarted = (id: string) => evidence.has(id) && !draft.locked.has(id);
+    return { kind: 'started', draft: {
+        ...next,
+        plan: { ...draft.plan, sessions: draft.plan.sessions.map(session => isStarted(session.id) ? stored.get(session.id) ?? session : session) },
+        locked: new Set([...draft.locked, ...evidence.keys()]),
+        completed: new Set([...draft.completed, ...[...evidence].filter(([, state]) => state === 'completed').map(([id]) => id)]),
+    } };
+}
+
+export async function publishPlan(athleteId: string, today: string, draft: EditablePlan, coach: CoachWriteContext): Promise<PublishResult> {
+    const { plan, base, effectiveFrom } = draft;
+    const checked = validateExternalPlanImport(plan);
+    if (!checked.isValid) return { kind: 'invalid', messages: checked.errors.map(error => `${error.field}: ${error.message}`) };
+    // Opened before midnight: today's sessions and the effective date no longer hold.
+    if (draft.openedOn !== today) return { kind: 'changed' };
+    try {
+        const fixed = await readFixedActivities(athleteId, today, plan);
+        if (!fixed) return { kind: 'failed', isDenied: false };
+        const assignments: ExternalPlacementAssignment[] = placementForRevision(plan, draft.completed, fixed);
+        const now = effectiveFrom === today ? await readToday(athleteId, today) : { kind: 'free' as const, slots: [] };
+        if (now.kind === 'unreadable') return { kind: 'failed', isDenied: false };
+        if (now.kind === 'started') return await startTomorrow(athleteId, today, draft);
+        const result = await externalPlanService.import(athleteId, plan, effectiveFrom, {
+            coach,
+            ...(base ? { expected: { revision: base.active.plan.revision, placementUpdatedAt: base.placementUpdatedAt } } : {}),
+            ...(assignments.length > 0 ? { placement: { assignments } } : {}),
+            verify: transaction => assertNotStarted(transaction, getDb(), athleteId, now.slots),
+        });
+        if (result.status === 'AVAILABLE') return { kind: 'published', revision: plan.revision };
+        if (result.status === 'INVALID') {
+            const isStale = result.issues.some(issue => ['plan-changed', 'revision-not-newer', 'immutable-revision-conflict'].includes(issue.code));
+            return isStale ? { kind: 'changed' } : { kind: 'invalid', messages: result.issues.map(issue => issue.code) };
+        }
+        return { kind: 'failed', isDenied: result.status === 'UNAVAILABLE' && !result.retryable };
+    } catch (error: unknown) {
+        if (error instanceof SessionStartedError) return await startTomorrow(athleteId, today, draft);
+        throw error;
+    }
+}
+
+type ImportResult = Awaited<ReturnType<typeof externalPlanService.import>>;
+export type PastedPlanResult = { kind: 'result'; result: ImportResult } | { kind: 'started'; effectiveFrom: string };
+
+/** Stores pasted JSON for an athlete. It never replaces a day on which they have started something. */
+export async function importPastedPlan(athleteId: string, today: string, plan: unknown, effectiveFrom: string, coach: CoachWriteContext): Promise<PastedPlanResult> {
+    const unreadable = (operation: string): PastedPlanResult =>
+        ({ kind: 'result', result: { status: 'UNAVAILABLE', operation, retryable: true } });
+    const blocked: PastedPlanResult = { kind: 'started', effectiveFrom: tomorrow(today) };
+    const now = effectiveFrom <= today ? await readToday(athleteId, today) : { kind: 'free' as const, slots: [] };
+    if (now.kind === 'unreadable') return unreadable('read today’s training and plan');
+    if (now.kind === 'started') return blocked;
+    try {
+        return { kind: 'result', result: await externalPlanService.import(athleteId, plan, effectiveFrom, {
+            coach, verify: transaction => assertNotStarted(transaction, getDb(), athleteId, now.slots) }) };
+    } catch (error: unknown) {
+        if (error instanceof SessionStartedError) return blocked;
+        throw error;
+    }
+}

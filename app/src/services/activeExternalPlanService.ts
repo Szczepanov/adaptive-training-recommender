@@ -1,6 +1,7 @@
+import { MAX_DAYS_PAST_PLAN } from '../planShift/planShift';
 import { addDaysToLocalDateString } from '../utils/localDate';
 import type { DataState } from '../engine/dataState';
-import { resolvePlacement, resolveRestDatesByDate, type PlacedSession } from '../engine/externalPlacement';
+import { occupiesDate, resolvePlacement, resolveRestDatesByDate, type PlacedSession } from '../engine/externalPlacement';
 import type {
     ExternalPlanHeader,
     ExternalPlanPlacement,
@@ -542,11 +543,18 @@ export class ActiveExternalPlanService {
                     || (activation.revision === latestHeader.revision && latestHeader.contentHash !== activation.contentHash)) {
                     return { status: 'INVALID', issues: [{ code: 'activation-content-mismatch', documentPath: `users/${userId}/external_plans/${latestHeader.planId}/activations/${activation.revision}` }] };
                 }
-                if (revision.data.startDate > date || date > planEndDate(revision.data)) continue;
+                const endDate = planEndDate(revision.data);
+                const isPastEnd = date > endDate;
+                // ADR-0055: a shifted plan may finish late. Its overlay is read only inside that window.
+                // A replaced revision never comes back that way: only the newest one can finish late.
+                if (revision.data.startDate > date || date > addDaysToLocalDateString(endDate, MAX_DAYS_PAST_PLAN)) continue;
+                if (isPastEnd && activation !== applicableActivations[0]) continue;
 
                 const placementState = await (cache
                     ? read(cache.placements, revisionKey, () => this.plans.getPlacementState(userId, latestHeader.planId, activation.revision))
                     : this.plans.getPlacementState(userId, latestHeader.planId, activation.revision));
+                if (isPastEnd && placementState.status !== 'UNAVAILABLE' && !(placementState.status === 'AVAILABLE'
+                    && placementState.data.assignments.some(item => item.date >= date && occupiesDate(item.status)))) continue;
                 // An unreadable or malformed overlay is unknown, never a clean placement. An opted-in
                 // caller gets the default dates with an explicit flag instead of a failed plan.
                 // An overlay naming another owner stays fail-closed: savePlacement refuses it, so

@@ -4,6 +4,9 @@ import type { TrainingSettings, UserConstraint } from '../engine/models';
 import type { DataState } from '../engine/dataState';
 import { CURRENT_TRAINING_SETTINGS_SCHEMA_VERSION } from '../engine/trainingSettingsSchema';
 import { constraintService } from './constraintService';
+import { releaseRetainedReads } from './firestoreReadRetention';
+import { stageCoachChange, type CoachWriteContext } from '../coaching/coachWrite';
+import { AthleteProfileMissingError } from '../coaching/errors';
 import { getErrorCode } from '../utils/errors';
 import { isValidDate } from '../engine/validation';
 import { parseTrainingSettings } from '../persistence/parsers/trainingSettings';
@@ -63,6 +66,33 @@ export function migrateLegacyConstraints(userId: string, constraints: UserConstr
     result.preferences.preferActiveRecovery = active.has('prefer_active_recovery');
     result.migration = { legacyReviewed: false, migratedAt: now };
     return result;
+}
+
+/** The stored settings cannot be parsed, so nothing can be saved until they are reset. */
+export class UnreadableSettingsError extends Error {
+    constructor() {
+        super('Training settings are invalid. Please review and save them again.');
+        this.name = 'UnreadableSettingsError';
+    }
+}
+
+const RECOVERABLE_SECTIONS = ['equipment', 'guardrails', 'injuries', 'injuryHistory', 'defaults', 'preferences', 'migration', 'recoveryBootstrapDate'] as const;
+
+/** Default settings with every stored section that can still be read put back. */
+export function recoverSettings(userId: string, raw: Record<string, unknown>, now = timestamp()): Record<string, unknown> {
+    const defaults: Record<string, unknown> = { ...createDefaultTrainingSettings(userId, now), ...(raw.createdAt === undefined ? {} : { createdAt: raw.createdAt }) };
+    const readable = (kept: Record<string, unknown>, section: string, value: unknown) => {
+        const next = { ...kept, [section]: value };
+        return value !== undefined && parseTrainingSettings(next, userId) ? next : null;
+    };
+    return RECOVERABLE_SECTIONS.reduce((kept, section) => {
+        const stored = raw[section];
+        const whole = readable(kept, section, stored);
+        if (whole || !Array.isArray(stored)) return whole ?? kept;
+        // One bad injury must not take the valid ones, which are limits on training, with it.
+        return stored.reduce<Record<string, unknown>>((rest, entry) =>
+            readable(rest, section, [...(rest[section] as unknown[] | undefined ?? []), entry]) ?? rest, { ...kept, [section]: [] });
+    }, defaults);
 }
 
 export function mergeSettings(
@@ -229,6 +259,19 @@ export function buildRevertUpdate(previous: TrainingSettings, update: TrainingSe
     return Object.keys(revert).length > 0 ? revert : null;
 }
 
+/** The only fields the rules let a coach change; listing them keeps the rest untouched. */
+function coachEditableFields(settings: TrainingSettings) {
+    return {
+        schemaVersion: settings.schemaVersion,
+        equipment: settings.equipment,
+        guardrails: settings.guardrails,
+        injuries: settings.injuries ?? [],
+        ...(settings.injuryHistory !== undefined ? { injuryHistory: settings.injuryHistory } : {}),
+        defaults: settings.defaults,
+        updatedAt: settings.updatedAt,
+    };
+}
+
 export class TrainingSettingsService {
     private readonly inFlightMigrations = new Map<string, Promise<DataState<TrainingSettings>>>();
 
@@ -314,30 +357,52 @@ export class TrainingSettingsService {
     async getTrainingSettings(userId: string): Promise<TrainingSettings> {
         const state = await this.getTrainingSettingsState(userId);
         if (state.status === 'AVAILABLE') return state.data;
-        if (state.status === 'INVALID') throw new Error('Training settings are invalid. Please review and save them again.');
+        if (state.status === 'INVALID') throw new UnreadableSettingsError();
         throw new Error('Training settings are temporarily unavailable. Please retry.');
     }
 
-    async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate): Promise<TrainingSettings> {
+    /** Replaces only the sections that cannot be read. Readable settings are left untouched. */
+    async resetUnreadableSettings(userId: string): Promise<void> {
         const ref = this.ref(userId);
-        return runTransaction(getDb(), async transaction => {
+        await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(ref);
+            if (!snapshot.exists() || parseTrainingSettings(snapshot.data(), userId)) return;
+            transaction.set(ref, recoverSettings(userId, snapshot.data()));
+        });
+        releaseRetainedReads();
+    }
+
+    async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate, context?: CoachWriteContext): Promise<TrainingSettings> {
+        if (context && (update.preferences || update.migration)) {
+            throw new Error('A coach can only change the training setup');
+        }
+        const ref = this.ref(userId);
+        const result = await runTransaction(getDb(), async transaction => {
             const snapshot = await transaction.get(ref);
             let current: TrainingSettings;
             if (!snapshot.exists()) {
+                if (context) throw new AthleteProfileMissingError();
                 const legacy = await constraintService.listConstraints(userId);
                 current = migrateLegacyConstraints(userId, legacy);
             } else {
                 const parsed = parseTrainingSettings(snapshot.data(), userId);
                 if (!parsed) {
-                    throw new Error('Training settings are invalid. Please review and save them again.');
+                    throw new UnreadableSettingsError();
                 }
                 current = parsed;
             }
 
             const updated = mergeSettings(current, update);
-            transaction.set(ref, updated);
+            if (context) {
+                transaction.update(ref, coachEditableFields(updated));
+                stageCoachChange(transaction, userId, context);
+            } else {
+                transaction.set(ref, updated);
+            }
             return updated;
         });
+        if (context) releaseRetainedReads();
+        return result;
     }
 
     /**
@@ -364,7 +429,7 @@ export class TrainingSettingsService {
             } else {
                 const parsed = parseTrainingSettings(snapshot.data(), userId);
                 if (!parsed) {
-                    throw new Error('Training settings are invalid. Please review and save them again.');
+                    throw new UnreadableSettingsError();
                 }
                 current = parsed;
             }

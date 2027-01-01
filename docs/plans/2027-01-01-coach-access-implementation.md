@@ -1,6 +1,7 @@
 # Coach access and automatic shift: implementation plan
 
-- **Status:** Ready. Implementation starts once the PR that adds this document is merged.
+- **Status:** Implemented. The sections below record what was asked for; they are not open work. For current behaviour
+  see [user flows](../architecture/user-flows.md) and [coach onboarding](../ops/coach-onboarding.md).
 - **Decision source:** [ADR-0055](../adr/0055-athlete-granted-coach-access.md)
 - **Behaviour:** [design](../superpowers/specs/2027-01-01-coach-access-design.md). Where the two differ, the design wins.
 - **Delivery:** **one pull request.** The list below is working order inside that PR, not a set of releases. Do not ship

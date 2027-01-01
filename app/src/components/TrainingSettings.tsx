@@ -1,12 +1,13 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import type { BodyRegion, GuardrailKey, InjuryConstraint, SessionTemplate, TrainingSettings as TrainingSettingsModel } from '../engine/models';
 import { resolveInjuryRestrictions } from '../engine/injuryPolicy';
-import { trainingSettingsService, buildRevertUpdate, type TrainingSettingsUpdate } from '../services/trainingSettingsService';
+import { trainingSettingsService, buildRevertUpdate, UnreadableSettingsError, type TrainingSettingsUpdate } from '../services/trainingSettingsService';
 import { getLocalDateString } from '../utils/localDate';
 import { notifyFlagInputsChanged } from '../services/flagCaptureRuntime';
 import { SCREEN_LABELS, type Screen } from '../types/navigation';
 import { ProgressionBlockEditor } from './ProgressionBlockEditor';
 import { ProgressionReviewPanel } from './ProgressionReviewPanel';
+import { RecoveryAction } from './RecoveryAction';
 import { SettingsDisclosure } from './SettingsDisclosure';
 import './TrainingSettings.css';
 
@@ -67,6 +68,7 @@ export function TrainingSettings({ userId, onNavigate }: TrainingSettingsProps) 
   // A removal shifts row indices; while it saves, no other row may be opened for editing,
   // or the post-save index adjustment would retarget a newer editor at the wrong injury.
   const [injuryRemovalPending, setInjuryRemovalPending] = useState(false);
+  const [isUnreadable, setIsUnreadable] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +76,7 @@ export function TrainingSettings({ userId, onNavigate }: TrainingSettingsProps) 
       setError(null);
     } catch (cause) {
       console.error('Unable to load training settings', cause);
+      setIsUnreadable(cause instanceof UnreadableSettingsError);
       setError('Unable to load training settings. Please try again.');
     }
   }, [userId]);
@@ -188,6 +191,16 @@ export function TrainingSettings({ userId, onNavigate }: TrainingSettingsProps) 
     || derivedRestrictions.impliedGuardrails.length > 0
     || derivedRestrictions.restrictedCategories.length > 0;
 
+  if (!settings && isUnreadable) {
+    return (
+      <main className="training-settings">
+        <p role="alert">Some of your training settings cannot be read, so nothing here can be changed.</p>
+        <RecoveryAction label="Reset unreadable settings" confirmLabel="Reset"
+          question="Only the parts that cannot be read return to their defaults. Check your equipment, limits and injuries afterwards."
+          onConfirm={async () => { await trainingSettingsService.resetUnreadableSettings(userId); await load(); }} />
+      </main>
+    );
+  }
   if (!settings) return <main className="training-settings"><p>{error ?? 'Loading training settings…'}</p></main>;
 
   return (

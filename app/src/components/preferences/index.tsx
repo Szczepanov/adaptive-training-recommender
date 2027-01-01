@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { usePreferences } from './usePreferences';
+import { PreferencesBoundary, UnreadablePreferences } from './PreferencesRecovery';
 import { PreferencesHeader } from './PreferencesHeader';
 import { PreferencesFooter } from './PreferencesFooter';
 import { TrainingPlanSection } from './TrainingPlanSection';
@@ -9,6 +11,8 @@ import { GarminConnectionSection } from './GarminConnectionSection';
 import { GoogleHealthConnectionSection } from './GoogleHealthConnectionSection';
 import { HealthRunYogaPresetSection } from './HealthRunYogaPresetSection';
 import { OnboardingRelaunchSection } from './OnboardingRelaunchSection';
+import { SettingsDisclosure } from '../SettingsDisclosure';
+import { CoachAccessSection } from '../coaching/CoachAccessSection';
 import type { Screen } from '../../types/navigation';
 import '../Preferences.css';
 import './CoachPreferencesDisclosure.css';
@@ -19,9 +23,30 @@ interface PreferencesProps {
 }
 
 export function Preferences({ userId, onNavigate }: PreferencesProps) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(current => current + 1);
+  return (
+    <>
+      <PreferencesBoundary key={attempt} fallback={<UnreadablePreferences userId={userId} onReset={retry} />}>
+        <PreferencesForm userId={userId} onNavigate={onNavigate} onReset={retry} />
+      </PreferencesBoundary>
+      {/* Outside the form: a coach can edit values the form shows, and must never be able to hide "Remove access". */}
+      <div className="preferences-container">
+        <div className="preferences-content">
+          <SettingsDisclosure title="Coach" titleId="preferences-coach-title">
+            <CoachAccessSection userId={userId} />
+          </SettingsDisclosure>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PreferencesForm({ userId, onNavigate, onReset }: PreferencesProps & { onReset: () => void }) {
   const {
     preferences,
     trainingIntentProfile,
+    isUnreadable,
     loading,
     saving,
     error,
@@ -55,6 +80,8 @@ export function Preferences({ userId, onNavigate }: PreferencesProps) {
       </div>
     );
   }
+
+  if (isUnreadable) return <UnreadablePreferences userId={userId} onReset={onReset} />;
 
   if (!preferences) {
     return (
