@@ -72,7 +72,9 @@ function canWrite(userId, areas) { return isOwner(userId) || (request.auth != nu
 - `coach_invites`: any signed-in user may `get` by id. `list` requires `resource.data.coachUid == request.auth.uid`.
   Only an `open`, unexpired invite can be accepted or cancelled. `expiresAt` may be at most 7 days after
   `request.time`.
-- Accept `autoShift` in the placement overlay, and `origin` and `changedBy` in placement history. `changedBy`, when
+- Add `placement_meta/current` under a plan revision: exact bounded keys, `setBy` at most 120 entries, and
+  `placementUpdatedAt` equal to the overlay's `updatedAt` after the commit. No delete. The overlay's own rule is unchanged.
+- Accept `origin` and `changedBy` in placement history. `changedBy`, when
   present, must equal `request.auth.uid`. For a coach write, `origin` must be `coach`.
 - `06-recommendations.rules` needs no change: a coach has no access to it.
 - The minified size was 105,899 of 118,000 bytes on 2027-01-01. Stay within the budget. Do not raise it.
@@ -137,15 +139,29 @@ function planShift(input: {
   `expectedUpdatedAt` option. The transaction aborts if the overlay changed. It also holds `undoShift` (restore the
   event's `previous`, mark sessions `completed`, run again) and `restartPlan`.
 - Use server reads for the evidence, so a stale cache cannot look like a missed session.
-- Preserve `autoShift` only when the shift itself writes. Any other placement write removes it.
+- **Shift and session start must exclude each other, across devices.** Use the lock `startExecution` already writes in its
+  transaction (`session_execution_locks`, keyed by date and occurrence id):
+  - the shift transaction reads the lock for every session it moves off today or an earlier date, using
+    `deterministicExternalPlanOccurrenceId` and any occurrence already found as evidence. If a lock exists, it aborts,
+    reads the evidence again and recalculates;
+  - for an external-plan session, the `startExecution` transaction reads the overlay and `placement_meta`. If the
+    metadata is current and the session's date is no longer the date being started, it rejects with a typed error and
+    follows the existing failed-launch rollback.
+
+  Each side reads a document the other writes, so whichever commits second sees the first. Cancelling a pending shift
+  locally is not enough. A coach's move or restart uses the same check.
+- `savePlacement` writes `placement_meta` in the same transaction whenever it already exists or the writer is not the
+  athlete. It keeps `setBy` entries for sessions it did not change. Only the shift itself keeps or sets `autoShift`.
+  Accounts that never use these features get no new document.
 - Call it from `App.tsx` `loadDecisionInput`, before the day is composed, with the 5-second limit from the design. Do
   not call it while a session is running.
 - In `activeExternalPlanService.resolveActivePlanState`, a plan may govern up to 14 days past `planEndDate`, but only
   while its overlay has an occupying session on or after that date. Read the overlay only inside that window.
-- Extend `validateExternalPlanPlacement` and the history reader for the new optional fields.
-- The shift stamps `setBy: 'auto_shift'` on assignments it adds or moves, and leaves others untouched. Coach writes stamp
-  `setBy: 'coach'` the same way. Athlete moves never carry `setBy`.
-- In the ledger export, `changedByAthlete` is false for an assignment with `setBy`. With no `setBy`, output must stay byte-identical, so a running D-EVAL block is unaffected.
+- Leave `validateExternalPlanPlacement` unchanged, so overlays and the assignments inside history events keep their
+  current shape. Give `placement_meta` its own validator. An unreadable one counts as missing.
+- The shift sets `setBy` to `auto_shift` for assignments it adds or moves, and leaves others untouched. Coach writes set
+  `coach` the same way.
+- In the ledger export, `changedByAthlete` is false for a session listed in `setBy`. With no metadata, output must stay byte-identical, so a running D-EVAL block is unaffected.
 
 ### 4. Coach screens
 
@@ -206,6 +222,14 @@ revision; revision effective mid-week; incomplete evidence; daily misses reachin
 Property test over generated plans: order is kept, no session moves earlier, no movable session lands on a blocked date,
 no content changes, no session is lost or duplicated.
 
+**Shift against session start (emulator, real transactions).** The app opens after the 5-second limit and today's session
+is started before the pending shift commits: the session stays. A second device starts it between the shift's evidence
+read and its commit: the session stays. The shift commits first and a stale screen starts the old date: the start is
+rejected, nothing is left active, and the reloaded plan can be started.
+
+**Rollback.** Overlays, history events and metadata written by every new path: the overlays and events pass the validator
+and history reader as they were before this PR (keep a frozen copy as a test fixture).
+
 **Services.** A plan with an earlier declared replacement can be rebased and published. Without a coach context, payloads are unchanged for every extended service. `rebasePlan` output passes
 `validateExternalPlanImport` and resolves to the same dates.
 
@@ -230,8 +254,9 @@ Check mobile and desktop widths and keyboard use against `docs/standards/ui-ux.m
 ## Release
 
 Use the normal production workflow. Rules must be live before the web app, because old rules reject the new fields.
-Rolling back: restore the previous web app first and keep the new rules, which still accept everything the old app
-writes. Overlays that already contain `autoShift` are unreadable to the old app, so first switch automatic shift off and
-save the placement once for each affected account.
+Rolling back: restore the previous web app and keep the new rules, which still accept everything the old app writes. No
+data migration is needed: overlays and history keep their current shape, and the old app ignores `placement_meta`. While
+rolled back, nothing shifts automatically, coaches have no screen, and sessions shifted past the plan's last week are not
+shown. If the new version returns, metadata older than the overlay is ignored.
 
 After release, run the E2E journeys 1, 2 and 5 by hand with two throwaway accounts before inviting anyone.

@@ -87,7 +87,8 @@ All documents are new unless stated. Timestamps the rules compare are Firestore 
 | `users/{athlete}/coach_grants/{coachUid}` | `userId`, `coachUid`, `coachName`, `status: active/revoked`, `consentVersion: 1`, `inviteCode`, `grantedAt`, `revokedAt` (null while active), `lastChangeId` (null on first acceptance, kept on re-acceptance) | athlete; the coach may only set `lastChangeId` or end their own access |
 | `users/{athlete}/coach_changes/{changeId}` | `userId`, `coachUid`, `area: goals/setup/maxes/plan/schedule`, `summary` (≤200), `createdAt` | coach, create only |
 | `users/{athlete}/coaching_settings/profile` | `userId`, `autoShiftEnabled`, `trainingDays` (weekday list, 1–7), `createdAt`, `updatedAt` | athlete and coach |
-| Plan placement overlay (existing) | adds optional `autoShift: { missedSince, shiftedOn, eventId }`, and `setBy: coach/auto_shift` on an assignment | as today, plus coach |
+| Plan placement overlay (existing) | unchanged | as today, plus coach |
+| `.../revisions/{revision}/placement_meta/current` | `userId`, `planId`, `revision`, `placementUpdatedAt`, `setBy` (map of session id to `coach` or `auto_shift`), optional `autoShift: { missedSince, shiftedOn, eventId }` | athlete and coach |
 | Placement history event (existing) | adds optional `origin: athlete/coach/auto_shift` and `changedBy` (UID) | as today, plus coach |
 
 - `code` is 128 random bits from `crypto.getRandomValues`, encoded as 32 lowercase hex characters. Invites expire after
@@ -95,8 +96,10 @@ All documents are new unless stated. Timestamps the rules compare are Firestore 
 - Accepted invites are the coach's athlete list. The grant alone gives access. If its status is `revoked`, the row reads
   "Access ended".
 - A missing `coaching_settings` document means automatic shift is off and every weekday is allowed.
-- A missing `origin` or `setBy` means the athlete, so existing history and exports do not change. `setBy` records who last
-  set that assignment; a later move by the athlete removes it.
+- A missing `origin`, or a session missing from `setBy`, means the athlete, so existing history and exports do not change.
+  `setBy` records who last set that session's date; a later move by the athlete removes the entry.
+- `placement_meta` is a separate document so the previous app version can still read every overlay. It is written in the
+  same transaction as the overlay, and is ignored when `placementUpdatedAt` differs from the overlay's `updatedAt`.
 - Maxes written by a coach use the existing `coach` value of `estimated1RmSources`, which already protects them from
   being replaced by estimates.
 
@@ -111,7 +114,7 @@ All documents are new unless stated. Timestamps the rules compare are Firestore 
 **Coach may read:** `goals`, `fixed_activities`, `constraints`, `preferences`, `trainingSettings`, `coaching_settings`,
 `coach_changes`, their own grant, `external_plans` and everything below it, `plan_blocks`, `intent_blocks`,
 `schedule_window_manifests`, `schedule_windows`, `session_occurrences`, `execution_prescriptions`,
-`session_definitions`, `session_executions` and its entries and rest events, `strength_sessions`, `session_responses`, `activities`,
+`session_definitions`, `session_executions` and its entries and rest events, `session_execution_locks`, `strength_sessions`, `session_responses`, `activities`,
 `performedTrainingOccurrences`, `performedOccurrenceSourceLinks`, `daily_subjective_checkins`,
 `daily_recovery_snapshots`, `anthropometry_entries`, `nutrition_days`, `flag_evaluations`, `measurement_protocols`,
 `assessment_attempts` and trials, `metric_observations`, `outcome_evaluations`, `competition_outcomes`.
@@ -234,7 +237,8 @@ still missed. It works until something else changes the placement. After that, t
 | Grant revoked while the coach is working | Next read or write is denied; re-read the grant, and if it is not active clear the screen and show "Access ended" |
 | One area cannot be read while the grant is active | Show an error for that area only |
 | Shift check slow or failing | After 5 seconds or an error, open Home with the stored dates; retry next time |
-| Shift finishes after that timeout | Reload the plan; never move a session that has been started |
+| Shift finishes after that timeout | Reload the plan |
+| A session starts while a shift is pending, on any device | Whichever saves first wins. A started session is never moved, and a session that has just moved cannot be started on its old date: show "Your plan just changed" and reload |
 | Two devices shift at once | The second sees the changed overlay, recalculates and writes nothing |
 | Coach offline | Saving is disabled |
 | Athlete's preferences or setup not created yet | "Ask them to open the app once" |
