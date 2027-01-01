@@ -1,4 +1,5 @@
 import type { UserPreferences } from '../../engine/models';
+import type { TargetSource } from '../../workouts/models';
 import { SettingsDisclosure } from '../SettingsDisclosure';
 import { PERFORMANCE_TARGET_POLICIES } from '../../derived/assessments/performanceTargetPolicy';
 import { EXERCISES_BY_ID } from '../../workouts/exercises';
@@ -9,6 +10,13 @@ import './PerformanceSections.css';
  *  can show/set current e1RM without a component edit. */
 const STRENGTH_1RM_EXERCISE_IDS: readonly string[] =
     PERFORMANCE_TARGET_POLICIES.find(policy => policy.metricId === 'strength_1rm_kg')?.eligibleExerciseIds ?? [];
+
+const E1RM_PROVENANCE: Record<TargetSource, string> = {
+    manual: 'Entered by you. Once saved, session estimates will not replace it. Clear it to use estimates.',
+    derived: 'Estimated from logged sets.',
+    coach: 'Set by your coach. Session estimates will not replace it.',
+    garmin: 'Imported from Garmin.',
+};
 
 interface PerformanceSectionsProps {
   preferences: UserPreferences;
@@ -219,6 +227,8 @@ export function PerformanceSections({
             const label = EXERCISES_BY_ID.get(exerciseId)?.name ?? exerciseId;
             const e1rmVal = preferences.performanceProfile?.strength?.estimated1RmKg?.[exerciseId] ?? preferences.performanceProfile?.estimated1RmKg?.[exerciseId] ?? null;
             const bwRatio = e1rmVal && weightKg && weightKg > 0 ? (e1rmVal / weightKg).toFixed(2) : null;
+            const source = preferences.performanceProfile?.estimated1RmSources?.[exerciseId]?.source;
+            const sourceId = `e1rm-${exerciseId}-source`;
             return (
               <div className="unit-group" key={exerciseId}>
                 <label htmlFor={`e1rm-${exerciseId}`}>{label} e1RM (kg)</label>
@@ -229,7 +239,27 @@ export function PerformanceSections({
                   step="2.5"
                   value={e1rmVal ?? ''}
                   onChange={(e) => updateEstimated1Rm(exerciseId, e.target.value)}
+                  aria-describedby={e1rmVal !== null ? sourceId : undefined}
                 />
+                {e1rmVal !== null && (
+                  <small className="target-source" id={sourceId}>
+                    {source ? E1RM_PROVENANCE[source] : 'Source not recorded. The next logged session can replace it.'}
+                  </small>
+                )}
+                {e1rmVal !== null && !source && (
+                  <button
+                    type="button"
+                    className="target-action"
+                    aria-label={`Keep this value for ${label} e1RM`}
+                    onClick={() => {
+                      updateEstimated1Rm(exerciseId, String(e1rmVal));
+                      // This button unmounts; the input's description announces the new source.
+                      document.getElementById(`e1rm-${exerciseId}`)?.focus();
+                    }}
+                  >
+                    Keep this value
+                  </button>
+                )}
                 {bwRatio && (
                   <small className="target-source">{bwRatio}× bodyweight</small>
                 )}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const firestore = vi.hoisted(() => ({ doc: vi.fn(), getDoc: vi.fn(), setDoc: vi.fn() }));
+const firestore = vi.hoisted(() => ({ doc: vi.fn(), getDoc: vi.fn(), setDoc: vi.fn(), deleteField: vi.fn(() => 'DELETE_FIELD') }));
 
 vi.mock('firebase/firestore', () => firestore);
 vi.mock('../firebase', () => ({ getDb: vi.fn(() => ({})) }));
@@ -105,5 +105,60 @@ describe('PreferencesService.applyOneRepMaxDerivations', () => {
         expect(batch.set).toHaveBeenCalledTimes(1);
         const [, payload] = batch.set.mock.calls[0] as [unknown, { performanceProfile: { estimated1RmKg: Record<string, number> } }];
         expect(payload.performanceProfile.estimated1RmKg.front_squat).toBeCloseTo(116.7, 1);
+    });
+});
+
+describe('PreferencesService.upsertPreferences cleared 1RM ids', () => {
+    let service: PreferencesService;
+    const profile = {
+        estimated1RmKg: { front_squat: 120 },
+        strength: { estimated1RmKg: { front_squat: 120 } },
+        estimated1RmSources: { front_squat: { source: 'manual' as const } },
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        service = new PreferencesService();
+        firestore.doc.mockReturnValue({ path: `users/${USER_ID}/preferences/profile` });
+        firestore.setDoc.mockResolvedValue(undefined);
+        missingDoc();
+    });
+
+    const cleared = { front_squat: 120, conventional_deadlift: 'DELETE_FIELD' };
+    const expectedProfile = {
+        estimated1RmKg: cleared,
+        strength: { estimated1RmKg: cleared },
+        estimated1RmSources: { front_squat: { source: 'manual' }, conventional_deadlift: 'DELETE_FIELD' },
+    };
+
+    it('deletes the cleared ids at all three paths without returning sentinels', async () => {
+        const result = await service.upsertPreferences(
+            USER_ID, { performanceProfile: profile }, null, undefined, { clearedEstimated1RmIds: ['conventional_deadlift'] },
+        );
+
+        const [, payload, options] = firestore.setDoc.mock.calls[0];
+        expect(payload.performanceProfile).toEqual(expectedProfile);
+        expect(options).toEqual({ merge: true });
+        expect(result.performanceProfile).toEqual(profile);
+        expect(JSON.stringify(result)).not.toContain('DELETE_FIELD');
+    });
+
+    it('carries the deletions on the batch path', async () => {
+        const batch = { set: vi.fn(), commit: vi.fn() };
+        await service.upsertPreferences(
+            USER_ID, { performanceProfile: profile }, null, batch as never, { clearedEstimated1RmIds: ['conventional_deadlift'] },
+        );
+
+        expect(batch.set.mock.calls[0][1].performanceProfile).toEqual(expectedProfile);
+        expect(firestore.setDoc).not.toHaveBeenCalled();
+    });
+
+    it('leaves the payload unchanged without cleared ids', async () => {
+        const result = await service.upsertPreferences(USER_ID, { performanceProfile: profile }, null);
+        await service.upsertPreferences(USER_ID, { performanceProfile: profile }, null, undefined, { clearedEstimated1RmIds: [] });
+
+        expect(firestore.setDoc.mock.calls[0][1]).toBe(result);
+        expect(firestore.setDoc.mock.calls[1][1].performanceProfile).toEqual(profile);
+        expect(firestore.deleteField).not.toHaveBeenCalled();
     });
 });
