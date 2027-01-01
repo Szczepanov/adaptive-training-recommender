@@ -33,7 +33,7 @@
  * decision record. See `StaleDecisionError`.
  */
 
-import { doc, type Firestore } from 'firebase/firestore';
+import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 import { getDb } from '../firebase';
 import type { SessionOccurrence } from '../sessions/models';
 import { parseSubjectiveCheckin } from '../persistence/parsers/decisionInputs';
@@ -60,6 +60,7 @@ import {
     sessionExecutionService,
 } from './sessionExecutionService';
 import { sessionResponseDocId } from './sessionResponseService';
+import { notifyFlagInputsChanged } from './flagCaptureRuntime';
 
 /** Why a claim refused. Every value means "do not launch; recompute", never "retry as-is". */
 export type StaleDecisionCode =
@@ -176,11 +177,49 @@ function entriesFromReservations(
 }
 
 /**
+ * The occurrence if the claim identified by `claimId` is the one stored and still running,
+ * otherwise null. Both documents are read in one transaction, so they come from the server
+ * and describe the same moment. A failed read returns null: the caller then reports the
+ * original error, because a claim that cannot be proven must not launch.
+ */
+async function findOwnCommittedClaim(params: {
+    db: Firestore;
+    userId: string;
+    date: string;
+    occurrenceId: string;
+    claimId: string;
+    occurrenceService: SessionOccurrenceService;
+    aggregateService: DailyLedgerAggregateService;
+}): Promise<SessionOccurrence | null> {
+    const { db, userId, date, occurrenceId, claimId, occurrenceService, aggregateService } = params;
+    try {
+        return await runTransaction(db, async transaction => {
+            const aggSnap = await transaction.get(aggregateService.ref(userId, date));
+            const occRef = occurrenceService.occurrenceRef(userId, occurrenceId);
+            const occSnap = await transaction.get(occRef);
+            if (!aggSnap.exists() || !occSnap.exists()) return null;
+            const reservation = (aggSnap.data() as DailyLedgerAggregate).reservations?.[occurrenceId];
+            if (reservation?.claimId !== claimId || reservation.state !== 'in_progress') return null;
+            const parsed = parseSessionOccurrenceDocument(occSnap.data(), occRef.path);
+            return parsed.status === 'AVAILABLE' && parsed.data.state === 'active' ? parsed.data : null;
+        });
+    } catch (err) {
+        console.warn(`Could not check whether the claim on ${occurrenceId} was saved:`, err);
+        return null;
+    }
+}
+
+/**
  * Claims a non-primary bundle member for launch, or throws `StaleDecisionError`.
  *
  * On success the occurrence is `active` and its ledger row is `in_progress`. On any refusal
  * nothing is written: the whole transaction aborts, so a refused claim can never leave the
  * occurrence claimed with its capacity un-debited (or the reverse).
+ *
+ * An error is not proof of a refusal: if the commit's reply is lost, the browser may resend it
+ * and the rules deny the copy, or the SDK reruns the transaction and finds the occurrence
+ * already `active`. Either would strand a claim that did commit, so once a write has been
+ * attempted, any error is first checked against the stored `claimId`.
  */
 export async function claimIntradayMemberLaunch(
     params: ClaimIntradayMemberLaunchParams,
@@ -198,16 +237,28 @@ export async function claimIntradayMemberLaunch(
     const aggregateService = params.services?.aggregateService
         ?? (params.db ? new DailyLedgerAggregateService(params.db) : dailyLedgerAggregateService);
 
+    const claimId = crypto.randomUUID();
+    let writeAttempted = false;
+
     try {
         return await claimWithinTransaction();
     } catch (err) {
+        const committed = writeAttempted
+            ? await findOwnCommittedClaim({ db, userId, date, occurrenceId, claimId, occurrenceService, aggregateService })
+            : null;
+        if (committed) {
+            notifyFlagInputsChanged(userId);
+            return committed;
+        }
         if (err instanceof StaleDecisionError) throw err;
         // The only rules that can reject this transaction's writes are the aggregate's
         // `revision == old + 1` clause and the occurrence's state-transition clause -- both of
-        // which mean another writer got there first. Firestore usually surfaces that as a
-        // contention abort and retries, at which point the re-read catches it as
-        // `capacity-exhausted`; when the rules reject the stale revision before the abort
-        // fires, the raw error is `permission-denied` instead, for the same underlying reason.
+        // which mean another writer got there first. (Our own saved claim returned above, unless
+        // reading it back failed; that case is logged and still refuses.)
+        // Firestore usually surfaces that as a contention abort and retries, at which point the
+        // re-read catches it as `capacity-exhausted`; when the rules reject the stale revision
+        // before the abort fires, the raw error is `permission-denied` instead, for the same
+        // underlying reason.
         // Translating it keeps the athlete on the recompute path rather than showing a
         // permission failure for ordinary two-tab contention. The original message is carried
         // in `detail` so a genuine rules regression is still diagnosable rather than silenced.
@@ -412,9 +463,10 @@ export async function claimIntradayMemberLaunch(
                 date,
                 aggregate,
                 occurrenceId,
-                { ...reservation, state: 'in_progress' },
+                { ...reservation, state: 'in_progress', claimId },
                 now,
             );
+            writeAttempted = true;
         },
         });
     }
@@ -485,13 +537,15 @@ export async function releaseIntradayMemberClaim(
                         `cannot release ${occurrenceId}: reservation is ${reservation ? `'${reservation.state}'` : 'missing'}, expected 'in_progress'`,
                     );
                 }
+                const unclaimed = { ...reservation };
+                delete unclaimed.claimId;
                 aggregateService.applyReservation(
                     transaction,
                     userId,
                     date,
                     aggregate,
                     occurrenceId,
-                    { ...reservation, state: 'reserved' },
+                    { ...unclaimed, state: 'reserved' },
                     now,
                 );
             },

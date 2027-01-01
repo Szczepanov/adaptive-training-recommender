@@ -10,6 +10,7 @@ import type { SessionDefinition } from '../../src/sessions/models';
 import { parseDailyRecommendation } from '../../src/persistence/parsers/trainingHistory';
 import { assertEffectiveTarget } from './support/mobileAssertions';
 import { openMoreDestination } from './support/navigation';
+import { FIRESTORE_EMULATOR_ROUTE } from './support/emulator';
 
 test('an additional imported session without its own verdict remains read-only', async ({ page }) => {
   const athlete = await provisionAthlete();
@@ -188,7 +189,7 @@ test('V9 plain fixed same-day sessions retain two distinct next-brief rows', asy
   expect(await readExecutions(athlete)).toEqual([]);
 });
 
-test('V9 an intraday bundle retains two session rows and two genuine workouts', async ({ page }) => {
+async function openPlacedBundle(page: Page) {
   const athlete = await provisionAthlete();
   const today = await seedRecoverySnapshot(athlete);
   await seedEngineModePreferences(athlete, today);
@@ -216,6 +217,11 @@ test('V9 an intraday bundle retains two session rows and two genuine workouts', 
     .toMatchObject({ outcome: 'placed' });
   expect((await readOccurrences(athlete)).find(item => item.authority === 'external_plan' && item.externalPlanRef.sessionId === 'primary'))
     .toMatchObject({ placementOrder: 0, windowBinding: { bundleId: 'two-sessions', order: 0 } });
+  return { athlete, today, plan };
+}
+
+test('V9 an intraday bundle retains two session rows and two genuine workouts', async ({ page }) => {
+  const { athlete, today, plan } = await openPlacedBundle(page);
   await page.getByRole('button', { name: 'Start Bundle primary', exact: true }).click();
   await finishStrength(page);
   const primary = await terminalExecution(athlete);
@@ -242,4 +248,29 @@ test('V9 an intraday bundle retains two session rows and two genuine workouts', 
     expect(finalBrief).toContain(executionRow(today, plan, execution, item!.performedOccurrenceId, source.sessionId === 'primary' ? 'as authored' : 'not adjudicated'));
   }
   expect(executions.map(item => item.executionId)).toContain(primary.executionId);
+});
+
+test('a second bundle session still opens when its launch write is sent twice', async ({ page }) => {
+  const { athlete } = await openPlacedBundle(page);
+  await page.getByRole('button', { name: 'Start Bundle primary', exact: true }).click();
+  await finishStrength(page);
+
+  // A browser may resend a request whose reply was lost: the first copy is saved, and the
+  // rules refuse the second because the ledger revision has already moved on.
+  const statuses: number[] = [];
+  await page.route(FIRESTORE_EMULATOR_ROUTE, async route => {
+    const body = route.request().postData() ?? '';
+    const isClaim = route.request().url().includes('documents:commit') && body.includes('"in_progress"') && body.includes('"active"');
+    if (!isClaim || statuses.length) return route.fallback();
+    const saved = await route.fetch();
+    statuses.push(saved.status());
+    const repeated = await route.fetch();
+    statuses.push(repeated.status());
+    await route.fulfill({ response: repeated });
+  });
+  await page.getByRole('region', { name: 'Additional sessions today' }).getByRole('button', { name: 'Start', exact: true }).click();
+  await finishStrength(page);
+
+  expect(statuses).toEqual([200, 403]);
+  await expect.poll(async () => (await readExecutions(athlete)).filter(item => item.state === 'completed').length).toBe(2);
 });

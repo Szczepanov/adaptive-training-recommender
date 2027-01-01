@@ -49,6 +49,9 @@ export interface DailyLedgerReservation {
     actualSystemicCost?: number;
     decisionId?: string;
     postReservationLedgerRevision?: string;
+    /** Identifies the launch attempt that moved this row to `in_progress`, so a claim whose
+     * reply was lost can recognise its own write. Removed when the claim is released. */
+    claimId?: string;
 }
 
 /**

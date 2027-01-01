@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Firestore } from 'firebase/firestore';
+import { runTransaction, type Firestore } from 'firebase/firestore';
 import {
     claimIntradayMemberLaunch,
     releaseIntradayMemberClaim,
@@ -674,6 +674,99 @@ describe('claimIntradayMemberLaunch', () => {
                 occurrenceService: mockService as never,
             },
         })).rejects.toMatchObject({ code: 'ledger-contended' });
+    });
+
+    describe('when the reply to the claim write is lost', () => {
+        const claim = () => claimIntradayMemberLaunch({ userId: USER_ID, date: DATE, occurrenceId: OCC_ID });
+        const denied = () => Object.assign(new Error('Rule evaluation failed'), { code: 'permission-denied' });
+        const aggregatePath = `users/${USER_ID}/daily_ledgers/${DATE}`;
+        const occurrencePath = `users/${USER_ID}/session_occurrences/${OCC_ID}`;
+        const storedAggregate = () => store.get(aggregatePath) as DailyLedgerAggregate;
+        /** Runs the next transaction normally, then lets `after` decide what the caller sees. */
+        const interceptNextTransaction = (after: (rerun: () => Promise<unknown>) => Promise<unknown>) => {
+            const real = vi.mocked(runTransaction).getMockImplementation()!;
+            vi.mocked(runTransaction).mockImplementationOnce(async (db, callback, options) => {
+                await real(db, callback, options);
+                return after(() => real(db, callback, options));
+            });
+        };
+
+        it('continues the launch when the claim was saved but reported as denied', async () => {
+            setupValidClaimState();
+            interceptNextTransaction(async () => { throw denied(); });
+
+            expect(await claim()).toMatchObject({ occurrenceId: OCC_ID, state: 'active' });
+            expect(storedAggregate().revision).toBe(3);
+            expect(storedAggregate().reservations[OCC_ID].state).toBe('in_progress');
+        });
+
+        it('continues the launch when the SDK retries and finds its own claim', async () => {
+            setupValidClaimState();
+            interceptNextTransaction(rerun => rerun());
+
+            expect(await claim()).toMatchObject({ occurrenceId: OCC_ID, state: 'active' });
+            expect(storedAggregate().revision).toBe(3);
+        });
+
+        it('refuses when another tab won, even at the same instant', async () => {
+            setupValidClaimState();
+            interceptNextTransaction(async () => {
+                const aggregate = storedAggregate();
+                store.set(aggregatePath, { ...aggregate, reservations: { [OCC_ID]: { ...aggregate.reservations[OCC_ID], claimId: 'other-tab' } } });
+                throw denied();
+            });
+
+            await expect(claim()).rejects.toMatchObject({ code: 'ledger-contended' });
+        });
+
+        it('refuses when the write was denied and nothing was saved', async () => {
+            setupValidClaimState();
+            const before = [aggregatePath, occurrencePath].map(path => [path, store.get(path)] as const);
+            interceptNextTransaction(async () => {
+                before.forEach(([path, value]) => store.set(path, value));
+                throw denied();
+            });
+
+            await expect(claim()).rejects.toMatchObject({ code: 'ledger-contended' });
+        });
+
+        it('refuses when its claim is no longer the running one', async () => {
+            setupValidClaimState();
+            interceptNextTransaction(async () => {
+                store.set(occurrencePath, { ...(store.get(occurrencePath) as object), state: 'completed' });
+                throw denied();
+            });
+
+            await expect(claim()).rejects.toMatchObject({ code: 'ledger-contended' });
+        });
+
+        it('keeps the original refusal when the claim cannot be read back', async () => {
+            setupValidClaimState();
+            interceptNextTransaction(async () => {
+                vi.mocked(runTransaction).mockRejectedValueOnce(new Error('offline'));
+                throw denied();
+            });
+
+            await expect(claim()).rejects.toMatchObject({ code: 'ledger-contended', message: expect.stringContaining('Rule evaluation failed') });
+        });
+
+        it('does not read back after a refusal that never reached the write', async () => {
+            setupValidClaimState({ occurrence: { state: 'active' } });
+            vi.mocked(runTransaction).mockClear();
+
+            await expect(claim()).rejects.toThrow(/cannot be claimed/);
+            expect(runTransaction).toHaveBeenCalledTimes(1);
+        });
+
+        it('forgets the claim id when the claim is released', async () => {
+            setupValidClaimState();
+            await claim();
+            expect(storedAggregate().reservations[OCC_ID].claimId).toEqual(expect.any(String));
+
+            const executionService = { findExecutionByOccurrenceId: vi.fn().mockResolvedValue(null) } as unknown as SessionExecutionService;
+            await releaseIntradayMemberClaim({ userId: USER_ID, date: DATE, occurrenceId: OCC_ID, services: { executionService } });
+            expect(storedAggregate().reservations[OCC_ID]).not.toHaveProperty('claimId');
+        });
     });
 });
 
