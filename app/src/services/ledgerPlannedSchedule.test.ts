@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeContentHash } from '../engine/externalPlanHash';
-const reads = vi.hoisted(() => ({ ids: vi.fn(), header: vi.fn(), activations: vi.fn(), revision: vi.fn(), placement: vi.fn(), fixed: vi.fn() }));
+const reads = vi.hoisted(() => ({ ids: vi.fn(), header: vi.fn(), activations: vi.fn(), revision: vi.fn(), placement: vi.fn(), meta: vi.fn(), fixed: vi.fn() }));
 vi.mock('./externalPlanService', async () => ({
     computeContentHash: (await import('../engine/externalPlanHash')).computeContentHash,
     externalPlanService: {
         listPlanIds: reads.ids, getHeaderState: reads.header, getActivationState: reads.activations,
-        getRevisionState: reads.revision, getPlacementState: reads.placement,
+        getRevisionState: reads.revision, getPlacementState: reads.placement, getPlacementMeta: reads.meta,
     },
 }));
 vi.mock('./fixedActivityService', () => ({ fixedActivityService: { getActivitiesInRangeState: reads.fixed } }));
@@ -47,6 +47,7 @@ describe('readPlannedSchedule', () => {
         vi.resetAllMocks();
         reads.activations.mockResolvedValue(available([]));
         reads.placement.mockResolvedValue({ status: 'MISSING' });
+        reads.meta.mockResolvedValue(null);
         reads.fixed.mockResolvedValue(available([]));
         await seedPlans([{ plan: basePlan, importedAt: '2026-11-10T08:00:00Z' }]);
     });

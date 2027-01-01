@@ -1,0 +1,58 @@
+/**
+ * Keeps a placement change and a session start from both succeeding, on any device (ADR-0055).
+ * Each transaction reads a document the other writes, so whichever commits second sees the first:
+ * a move reads the start's slot lock; a start reads the plan's overlay and metadata.
+ */
+import { doc, type Firestore, type Transaction } from 'firebase/firestore';
+import { validateExternalPlanPlacement } from '../engine/validation';
+import type { SessionSourceRef } from '../sessions/models';
+import { SessionMovedError, SessionStartedError } from './errors';
+import { currentPlacementMeta } from './placementMeta';
+
+/** The `session_execution_locks` id `startExecution` claims for an occurrence on a date. */
+export const occurrenceSlotKey = (date: string, occurrenceId: string): string => `occ_${date}_${encodeURIComponent(occurrenceId)}`;
+
+export interface StartSlot {
+    sessionId: string;
+    date: string;
+    occurrenceId: string;
+}
+
+/** Rejects a move when any of these sessions has been started. A lock left behind by a deleted
+ *  execution points at nothing and does not count. */
+export async function assertNotStarted(transaction: Transaction, db: Firestore, userId: string, slots: readonly StartSlot[]): Promise<void> {
+    await Promise.all(slots.map(async slot => {
+        const lock = await transaction.get(doc(db, 'users', userId, 'session_execution_locks', occurrenceSlotKey(slot.date, slot.occurrenceId)));
+        const executionId: unknown = lock.exists() ? lock.data().executionId : undefined;
+        if (typeof executionId !== 'string' || !executionId) return;
+        const execution = await transaction.get(doc(db, 'users', userId, 'session_executions', executionId));
+        if (execution.exists()) throw new SessionStartedError(slot.sessionId);
+    }));
+}
+
+/**
+ * Rejects starting a plan session on a date it has been moved away from. Checked only when the
+ * overlay has current metadata, so accounts that never use coaching or automatic shift are
+ * unaffected. A session opened before midnight keeps its occurrence's date and may still start.
+ */
+export async function assertStillPlanned(transaction: Transaction, db: Firestore, userId: string,
+    start: { source: SessionSourceRef; date: string; occurrenceId?: string }): Promise<void> {
+    const { source } = start;
+    if (source.kind !== 'external_plan') return;
+    const revision = ['users', userId, 'external_plans', source.planId, 'revisions', String(source.revision)] as const;
+    const [overlaySnapshot, metaSnapshot] = await Promise.all([
+        transaction.get(doc(db, ...revision, 'placement', 'current')),
+        transaction.get(doc(db, ...revision, 'placement_meta', 'current')),
+    ]);
+    if (!overlaySnapshot.exists() || !metaSnapshot.exists()) return;
+    const overlay = validateExternalPlanPlacement(overlaySnapshot.data()).data ?? null;
+    if (!currentPlacementMeta(metaSnapshot.data(), overlay)) return;
+    const assignment = overlay?.assignments.find(item => item.sessionId === source.sessionId);
+    if (!assignment) return;
+    if (assignment.status === 'dropped' || assignment.status === 'superseded') throw new SessionMovedError();
+    if (assignment.date === start.date) return;
+    const occurrence = start.occurrenceId
+        ? await transaction.get(doc(db, 'users', userId, 'session_occurrences', start.occurrenceId)) : null;
+    if (occurrence?.exists() && occurrence.data().date === assignment.date) return;
+    throw new SessionMovedError();
+}

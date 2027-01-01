@@ -1,5 +1,6 @@
-import { doc, getDoc, setDoc, deleteDoc, collection, query, where, addDoc, deleteField, type DocumentData } from 'firebase/firestore';
-import { getDocsRetained } from './firestoreReadRetention';
+import { doc, getDoc, setDoc, deleteDoc, collection, query, where, addDoc, deleteField, runTransaction, type DocumentData } from 'firebase/firestore';
+import { getDocsRetained, releaseRetainedReads } from './firestoreReadRetention';
+import { stageCoachChange, type CoachWriteContext } from '../coaching/coachWrite';
 import { getDb } from '../firebase';
 import type { UserGoal, GoalCategory } from '../engine/models';
 import type { DataIssue, DataState } from '../engine/dataState';
@@ -149,6 +150,22 @@ function updatedGoalPayload(goal: UserGoal): DocumentData {
         payload.taper = deleteField();
     }
     return payload;
+}
+
+/** Validates and normalizes a new or merged goal exactly as every write path must. */
+function validatedGoalForWrite(raw: unknown): UserGoal {
+    const validation = validateGoal(raw);
+    if (!validation.isValid) {
+        const errorMessages = validation.errors.map(e => `${e.field}: ${e.message}`).join('; ');
+        throw new Error(`Validation failed: ${errorMessages}`);
+    }
+    const validatedGoal = validation.data!;
+    assertSemanticallyValidPerformanceTarget(validatedGoal);
+    return validatedGoal;
+}
+
+function mergedGoal(existing: UserGoalWithId, updates: Partial<UserGoal>): UserGoal {
+    return validatedGoalForWrite({ ...existing, ...updates, updatedAt: new Date().toISOString() });
 }
 
 export class GoalService {
@@ -304,7 +321,11 @@ export class GoalService {
     /**
      * Create a new goal
      */
-    async createGoal(userId: string, goalData: Omit<UserGoal, 'userId' | 'createdAt' | 'updatedAt' | 'schemaVersion'>): Promise<UserGoal> {
+    async createGoal(
+        userId: string,
+        goalData: Omit<UserGoal, 'userId' | 'createdAt' | 'updatedAt' | 'schemaVersion'>,
+        context?: CoachWriteContext,
+    ): Promise<UserGoal> {
         try {
             // Prepare data for validation
             const rawData = {
@@ -312,15 +333,8 @@ export class GoalService {
                 ...goalData
             };
 
-            // Validate the data
-            const validation = validateGoal(rawData);
-            if (!validation.isValid) {
-                const errorMessages = validation.errors.map(e => `${e.field}: ${e.message}`).join('; ');
-                throw new Error(`Validation failed: ${errorMessages}`);
-            }
-
-            const validatedGoal = validation.data!;
-            assertSemanticallyValidPerformanceTarget(validatedGoal);
+            const validatedGoal = validatedGoalForWrite(rawData);
+            if (context) return await this.createGoalAsCoach(userId, validatedGoal, context);
 
             // Create new document. `category` is intentionally left out of what's
             // persisted for a dated goal (see stripDerivedCategoryForWrite) -- the
@@ -340,33 +354,56 @@ export class GoalService {
         }
     }
 
+    /** One transaction, so the goal and its coach change record land together (ADR-0055). */
+    private async createGoalAsCoach(userId: string, goal: UserGoal, context: CoachWriteContext): Promise<UserGoal> {
+        const docRef = doc(collection(getDb(), 'users', userId, this.collectionPath));
+        const goalWithId = { ...goal, id: docRef.id };
+        await runTransaction(getDb(), async transaction => {
+            transaction.set(docRef, storedGoalPayload(goalWithId));
+            stageCoachChange(transaction, userId, context);
+        });
+        releaseRetainedReads();
+        return goalWithId;
+    }
+
+    private async updateGoalAsCoach(
+        userId: string,
+        goalId: string,
+        updates: Partial<UserGoal>,
+        context: CoachWriteContext,
+    ): Promise<UserGoal> {
+        const docRef = doc(getDb(), 'users', userId, this.collectionPath, goalId);
+        const updated = await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(docRef);
+            if (!snapshot.exists()) throw new Error('Goal not found');
+            const documentPath = `users/${userId}/${this.collectionPath}/${goalId}`;
+            const existing = {
+                ...withResolvedCategory(parseGoalForRead(snapshot.data(), userId, documentPath)),
+                id: goalId,
+            };
+            const next = mergedGoal(existing, updates);
+            transaction.set(docRef, updatedGoalPayload(next), { merge: true });
+            stageCoachChange(transaction, userId, context);
+            return next;
+        });
+        releaseRetainedReads();
+        return updated;
+    }
+
     /**
      * Update an existing goal
      */
-    async updateGoal(userId: string, goalId: string, updates: Partial<UserGoal>): Promise<UserGoal> {
+    async updateGoal(userId: string, goalId: string, updates: Partial<UserGoal>, context?: CoachWriteContext): Promise<UserGoal> {
         try {
+            if (context) return await this.updateGoalAsCoach(userId, goalId, updates, context);
+
             // Get existing goal
             const existingGoal = await this.getGoal(userId, goalId);
             if (!existingGoal) {
                 throw new Error('Goal not found');
             }
 
-            // Merge with updates
-            const updatedData = {
-                ...existingGoal,
-                ...updates,
-                updatedAt: new Date().toISOString()
-            };
-
-            // Validate the updated data
-            const validation = validateGoal(updatedData);
-            if (!validation.isValid) {
-                const errorMessages = validation.errors.map(e => `${e.field}: ${e.message}`).join('; ');
-                throw new Error(`Validation failed: ${errorMessages}`);
-            }
-
-            const validatedGoal = validation.data!;
-            assertSemanticallyValidPerformanceTarget(validatedGoal);
+            const validatedGoal = mergedGoal(existingGoal, updates);
 
             // Merge writes must remove fields that are no longer valid rather than leave
             // a former event able to reappear after a reload or future date edit.
@@ -383,8 +420,8 @@ export class GoalService {
     /**
      * Archive a goal (sets status to 'archived')
      */
-    async archiveGoal(userId: string, goalId: string): Promise<UserGoal> {
-        return this.updateGoal(userId, goalId, { status: 'archived' });
+    async archiveGoal(userId: string, goalId: string, context?: CoachWriteContext): Promise<UserGoal> {
+        return this.updateGoal(userId, goalId, { status: 'archived' }, context);
     }
 
     /**

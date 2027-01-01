@@ -40,6 +40,7 @@ import { commitDiaryWrite, type DiaryWriteOptions } from './sessionDiaryWrite';
 import { readDiaryReceipts, removeDiaryReceipt, saveDiaryReceipt } from './sessionDiaryReceipts';
 import { canonicalizeJson } from '../utils/canonicalJson';
 import { overlayQueuedDiaryState } from '../sessions/sessionDiaryResume';
+import { assertStillPlanned, occurrenceSlotKey } from '../planShift/sessionStartGuard';
 
 export type TerminalTransitionResult =
     | { status: 'transitioned'; execution: SessionExecution }
@@ -183,7 +184,7 @@ export class SessionExecutionService {
      */
     private executionSlotKey(params: { date: string; occurrenceId?: string; prescriptionHash?: string }): string {
         return params.occurrenceId
-            ? `occ_${params.date}_${encodeURIComponent(params.occurrenceId)}`
+            ? occurrenceSlotKey(params.date, params.occurrenceId)
             : params.prescriptionHash
                 ? `rx_${params.date}_hash:${encodeURIComponent(params.prescriptionHash)}`
                 : `rx_${params.date}_nohash`;
@@ -413,6 +414,8 @@ export class SessionExecutionService {
                     // doc remains as history, matching the pre-#663 behavior.
                 }
 
+                await assertStillPlanned(transaction, this.db, userId,
+                    { source: params.sessionSource, date: params.date, occurrenceId: params.occurrenceId });
                 const { execution, lock } = this.buildExecutionClaim(userId, executionId, params);
                 transaction.set(this.executionRef(userId, executionId), execution);
                 transaction.set(lockDocRef, lock);

@@ -4,6 +4,9 @@ import type { TrainingSettings, UserConstraint } from '../engine/models';
 import type { DataState } from '../engine/dataState';
 import { CURRENT_TRAINING_SETTINGS_SCHEMA_VERSION } from '../engine/trainingSettingsSchema';
 import { constraintService } from './constraintService';
+import { releaseRetainedReads } from './firestoreReadRetention';
+import { stageCoachChange, type CoachWriteContext } from '../coaching/coachWrite';
+import { AthleteProfileMissingError } from '../coaching/errors';
 import { getErrorCode } from '../utils/errors';
 import { isValidDate } from '../engine/validation';
 import { parseTrainingSettings } from '../persistence/parsers/trainingSettings';
@@ -229,6 +232,19 @@ export function buildRevertUpdate(previous: TrainingSettings, update: TrainingSe
     return Object.keys(revert).length > 0 ? revert : null;
 }
 
+/** The only fields the rules let a coach change; listing them keeps the rest untouched. */
+function coachEditableFields(settings: TrainingSettings) {
+    return {
+        schemaVersion: settings.schemaVersion,
+        equipment: settings.equipment,
+        guardrails: settings.guardrails,
+        injuries: settings.injuries ?? [],
+        ...(settings.injuryHistory !== undefined ? { injuryHistory: settings.injuryHistory } : {}),
+        defaults: settings.defaults,
+        updatedAt: settings.updatedAt,
+    };
+}
+
 export class TrainingSettingsService {
     private readonly inFlightMigrations = new Map<string, Promise<DataState<TrainingSettings>>>();
 
@@ -318,12 +334,16 @@ export class TrainingSettingsService {
         throw new Error('Training settings are temporarily unavailable. Please retry.');
     }
 
-    async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate): Promise<TrainingSettings> {
+    async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate, context?: CoachWriteContext): Promise<TrainingSettings> {
+        if (context && (update.preferences || update.migration)) {
+            throw new Error('A coach can only change the training setup');
+        }
         const ref = this.ref(userId);
-        return runTransaction(getDb(), async transaction => {
+        const result = await runTransaction(getDb(), async transaction => {
             const snapshot = await transaction.get(ref);
             let current: TrainingSettings;
             if (!snapshot.exists()) {
+                if (context) throw new AthleteProfileMissingError();
                 const legacy = await constraintService.listConstraints(userId);
                 current = migrateLegacyConstraints(userId, legacy);
             } else {
@@ -335,9 +355,16 @@ export class TrainingSettingsService {
             }
 
             const updated = mergeSettings(current, update);
-            transaction.set(ref, updated);
+            if (context) {
+                transaction.update(ref, coachEditableFields(updated));
+                stageCoachChange(transaction, userId, context);
+            } else {
+                transaction.set(ref, updated);
+            }
             return updated;
         });
+        if (context) releaseRetainedReads();
+        return result;
     }
 
     /**

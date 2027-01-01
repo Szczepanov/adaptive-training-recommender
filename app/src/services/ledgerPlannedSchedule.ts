@@ -4,6 +4,7 @@
  * Read-only; returns narrow structural rows so `ledger/` never imports the engine.
  */
 import { governedPlacedSessions, governedRestDates, activeExternalPlanService, type ActiveExternalPlan, type GovernedPlanDay } from './activeExternalPlanService';
+import { externalPlanService } from './externalPlanService';
 import { fixedActivityService } from './fixedActivityService';
 import type { PlacedSession } from '../engine/externalPlacement';
 import type { ExternalPlanSession, ExternalPrescriptionStep, FixedActivity } from '../engine/models';
@@ -72,15 +73,34 @@ function summaryOf(session: StoredSession): string | undefined {
     return 'definition' in session ? session.definition?.summary : (session as ExternalPlanSession).prescription?.summary;
 }
 
-function sessionRow(active: ActiveExternalPlan, placed: PlacedSession): PlannedSessionInput {
+/** Per overlay: sessions whose date the coach or the automatic shift set; null when unreadable. */
+type SetByOthers = ReadonlyMap<string, ReadonlySet<string> | null>;
+const overlayKey = ({ plan }: ActiveExternalPlan): string => `${plan.planId}@${plan.revision}`;
+
+/** ADR-0055 attribution. Plans without metadata read as they always did: the athlete's changes. */
+async function readSetByOthers(userId: string, days: readonly GovernedPlanDay[]): Promise<SetByOthers> {
+    const plans = new Map(days.flatMap(day => day.active?.placement ? [[overlayKey(day.active), day.active.placement] as const] : []));
+    return new Map(await Promise.all([...plans].map(async ([key, placement]) => {
+        try {
+            const meta = await externalPlanService.getPlacementMeta(userId, placement);
+            return [key, new Set(Object.keys(meta?.setBy ?? {}))] as const;
+        } catch {
+            return [key, null] as const;
+        }
+    })));
+}
+
+function sessionRow(active: ActiveExternalPlan, placed: PlacedSession, setByOthers: SetByOthers): PlannedSessionInput {
     const { session } = placed;
     const { revision, planId } = active.plan;
     // `superseded` assignments are written by a plan import, not by the athlete.
     const changed = active.placement?.assignments.some(
         item => item.sessionId === session.id && item.status !== 'superseded') ?? false;
+    const others = setByOthers.get(overlayKey(active));
+    const isUnknown = active.placementOverlayInvalid || (changed && others === null);
     return {
         kind: 'session', planId, revision, sessionId: session.id, date: placed.date, status: placed.status,
-        ...(active.placementOverlayInvalid ? {} : { changedByAthlete: changed }),
+        ...(isUnknown ? {} : { changedByAthlete: changed && !others?.has(session.id) }),
         title: session.title, priority: session.priority,
         modality: session.gating.modality, intensity: session.gating.intensity,
         durationMin: session.gating.durationMin, durationMax: session.gating.durationMax,
@@ -88,8 +108,8 @@ function sessionRow(active: ActiveExternalPlan, placed: PlacedSession): PlannedS
     };
 }
 
-function scheduleRows(days: readonly GovernedPlanDay[]): PlannedSessionInput[] {
-    const sessions = days.flatMap(day => governedPlacedSessions([day]).map(placed => sessionRow(day.active!, placed)));
+function scheduleRows(days: readonly GovernedPlanDay[], setByOthers: SetByOthers): PlannedSessionInput[] {
+    const sessions = days.flatMap(day => governedPlacedSessions([day]).map(placed => sessionRow(day.active!, placed, setByOthers)));
     const rests = new Set(governedRestDates(days));
     const restRows = days.filter(day => rests.has(day.date)).map(day => ({
         kind: 'rest' as const, planId: day.active!.plan.planId, revision: day.active!.plan.revision, date: day.date,
@@ -122,5 +142,5 @@ export async function readPlannedSchedule(
     if (days.status === 'UNAVAILABLE') return { data: [], state: 'unavailable' };
     const governed = days.status === 'AVAILABLE' ? days.data : [];
     const overlayState: LedgerState = governed.some(day => day.active?.placementOverlayInvalid) ? 'invalid' : 'measured';
-    return { data: scheduleRows(governed), state: worstState([overlayState, fixed.state]) };
+    return { data: scheduleRows(governed, await readSetByOthers(userId, governed)), state: worstState([overlayState, fixed.state]) };
 }

@@ -90,6 +90,26 @@ describe('applyEstimated1RmEdit', () => {
   });
 });
 
+describe('coach-entered 1RM', () => {
+  it('records the coach as the source, and manual by default', () => {
+    expect(applyEstimated1RmEdit(undefined, LIFT, '200', NOW, 'coach').estimated1RmSources)
+      .toEqual({ [LIFT]: { source: 'coach', computedAt: NOW } });
+    expect(applyEstimated1RmEdit(undefined, LIFT, '200', NOW).estimated1RmSources?.[LIFT].source).toBe('manual');
+  });
+
+  it('is not replaced by a later session estimate', () => {
+    const coached = applyEstimated1RmEdit(derivedProfile(), LIFT, '200', NOW, 'coach');
+    const session: StrengthSession = {
+      userId: 'u1', sessionId: 's2', date: '2027-01-01', startedAt: NOW, updatedAt: NOW, state: 'completed', schemaVersion: 1,
+      exercises: [{ exerciseId: LIFT, sets: [{ setIndex: 1, weightKg: 190, reps: 3, isWarmup: false, completedAt: NOW, gauge: { scale: 'rir', value: 2 } }] }],
+    };
+
+    const [outcome] = deriveOneRepMaxUpdatesForSession(session, coached.estimated1RmKg, coached.estimated1RmSources, NOW);
+
+    expect(outcome.result).toMatchObject({ updated: false, estimatedOneRmKg: 200, source: 'coach' });
+  });
+});
+
 describe('isEstimated1RmInput', () => {
   it.each(['', '  ', '1', '142.5'])('accepts %j as a clear or a positive weight', value => {
     expect(isEstimated1RmInput(value)).toBe(true);

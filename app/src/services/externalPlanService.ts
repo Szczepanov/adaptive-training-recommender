@@ -27,6 +27,10 @@ import {
     type PlacementEvent,
     type PlacementPreviousStateReason,
 } from '../ledger/placementHistory';
+import { PlacementChangedError, SessionStartedError } from '../planShift/errors';
+import { stageCoachChange, type CoachWriteContext } from '../coaching/coachWrite';
+import { currentPlacementMeta, nextSetBy, type AutoShiftRecord, type PlacementMeta, type PlacementOrigin, type PlacementSetBy } from '../planShift/placementMeta';
+import { releaseRetainedReads } from './firestoreReadRetention';
 
 /**
  * Placement history is read per revision in document-id-ordered pages, the paging pattern of
@@ -39,9 +43,13 @@ import {
 export const PLACEMENT_HISTORY_PAGE_SIZE = 200;
 export const PLACEMENT_HISTORY_MAX_SCANNED_EVENTS = 2000;
 export { PLACEMENT_HISTORY_TRUNCATED_OPERATION };
+const PLACEMENT_ORIGINS: readonly PlacementOrigin[] = ['athlete', 'coach', 'auto_shift'];
 
 interface PreviousOverlay {
     overlay: ExternalPlanPlacement | null;
+    /** `placement_meta`: whether a document exists, and its content when it describes `overlay`. */
+    hasMeta?: boolean;
+    meta?: PlacementMeta | null;
     invalid?: PlacementPreviousStateReason;
     /** Canonical ISO `updatedAt` read from a corrupt overlay, used only to order the repair event. */
     invalidUpdatedAt?: string;
@@ -61,6 +69,21 @@ export class PlacementWriteError extends Error {
         this.code = code;
         if (sessionId !== undefined) this.sessionId = sessionId;
     }
+}
+
+/** ADR-0055 additions to a placement save. Omitted entirely by the athlete's own moves. */
+export interface PlacementSaveOptions {
+    /** `updatedAt` of the overlay the caller read; null means there was none. */
+    expectedUpdatedAt?: string | null;
+    /** Who decides these dates. A coach context implies `coach`. Default: the athlete. */
+    origin?: 'athlete' | 'auto_shift';
+    coach?: CoachWriteContext;
+    /** Recorded only by the automatic shift. */
+    autoShift?: Omit<AutoShiftRecord, 'eventId'>;
+    /** Exact attribution for an undo; otherwise derived from what changed. */
+    setBy?: PlacementSetBy;
+    /** Extra transaction reads that may refuse the save, run before any write. */
+    verify?: (transaction: Transaction) => Promise<void>;
 }
 
 /**
@@ -149,6 +172,24 @@ function revisionNotNewer(userId: string, planId: string): DataState<ImportResul
     };
 }
 
+/** ADR-0055 additions to an import: attribution, and dates to store with the new revision. */
+export interface PlanImportOptions {
+    coach?: CoachWriteContext;
+    /** Placement of the new revision, committed with it. */
+    placement?: { assignments: ExternalPlanPlacement['assignments'] };
+    /**
+     * The state the editor opened with: the stored revision and its overlay version (null when
+     * there was no overlay). The import is refused when either has changed since.
+     */
+    expected?: { revision: number; placementUpdatedAt: string | null };
+    verify?: (transaction: Transaction) => Promise<void>;
+}
+
+const planChanged = (userId: string, planId: string): DataState<ImportResult> => ({
+    status: 'INVALID',
+    issues: [{ code: 'plan-changed', field: 'revision', documentPath: `users/${userId}/external_plans/${planId}` }],
+});
+
 interface PlacementChange {
     next: ExternalPlanPlacement;
     event: PlacementEvent;
@@ -231,6 +272,29 @@ async function readReplacementContext(userId: string, plan: ImportResult['plan']
     return { occurrences: occurrenceData, fixedActivities: fixedData };
 }
 
+/** Strict check of one stored history event against the path it was read from. */
+function isValidPlacementEvent(event: PlacementEvent, userId: string, planId: string, revision: number): boolean {
+    const validAssignments = (assignments: PlacementEvent['assignments']) => validateExternalPlanPlacement({
+        userId, planId, revision, assignments, updatedAt: '',
+    }).isValid;
+    return !(!event || typeof event !== 'object' || event.userId !== userId || event.planId !== planId || event.revision !== revision
+        || !isValidDate(event.changedOn) || typeof event.recordedAt !== 'string'
+        || !Number.isFinite(Date.parse(event.recordedAt))
+        || new Date(event.recordedAt).toISOString() !== event.recordedAt
+        || !validAssignments(event.previous) || !validAssignments(event.assignments)
+        || !(event.origin === undefined || PLACEMENT_ORIGINS.includes(event.origin))
+        || !(event.changedBy === undefined || typeof event.changedBy === 'string')
+        || (event.previousState === undefined ? event.previousStateReason !== undefined
+            : event.previousState !== 'invalid' || event.previous.length > 0
+                || !PLACEMENT_PREVIOUS_STATE_REASONS.includes(event.previousStateReason as PlacementPreviousStateReason))
+        || !event.successors || typeof event.successors !== 'object' || Array.isArray(event.successors)
+        || Object.values(event.successors).some(value => !value || !Number.isSafeInteger(value.revision)
+            || value.revision <= revision || typeof value.sessionId !== 'string' || !value.sessionId)
+        || event.assignments.some(assignment => assignment.status === 'superseded' && !event.successors[assignment.sessionId]
+            && !event.previous.some(previous => previous.sessionId === assignment.sessionId
+                && previous.status === 'superseded' && previous.date === assignment.date)));
+}
+
 /** User-scoped persistence for externally-authored plans. A stored revision is immutable:
  * this service only ever creates one, never updates or deletes it. Rescheduling belongs to
  * the placement overlay, and an AI adjustment is a new revision. */
@@ -251,6 +315,10 @@ export class ExternalPlanService {
         return doc(getDb(), 'users', userId, 'external_plans', planId, 'placement', 'current');
     }
 
+    private placementMetaRef(userId: string, planId: string, revision: number) {
+        return doc(getDb(), 'users', userId, 'external_plans', planId, 'revisions', String(revision), 'placement_meta', 'current');
+    }
+
     private activationRef(userId: string, planId: string, revision: number) {
         return doc(getDb(), 'users', userId, 'external_plans', planId, 'activations', String(revision));
     }
@@ -268,7 +336,15 @@ export class ExternalPlanService {
      * `supersededFrom` records the date this revision takes effect. Days already
      * adjudicated keep their persisted recommendations and audits regardless.
      */
-    async import(userId: string, raw: unknown, effectiveFromOverride: string | null = null): Promise<DataState<ImportResult>> {
+    async import(userId: string, raw: unknown, effectiveFromOverride: string | null = null,
+        options: PlanImportOptions = {}): Promise<DataState<ImportResult>> {
+        const result = await this.importRevision(userId, raw, effectiveFromOverride, options);
+        if (options.coach) releaseRetainedReads();
+        return result;
+    }
+
+    private async importRevision(userId: string, raw: unknown, effectiveFromOverride: string | null,
+        options: PlanImportOptions): Promise<DataState<ImportResult>> {
         const parsed = validateExternalPlanImport(raw);
         if (!parsed.isValid || !parsed.data) {
             const issues: DataIssue[] = parsed.errors.map(error => ({
@@ -298,6 +374,9 @@ export class ExternalPlanService {
                     transaction.get(activationRef),
                 ]);
                 const existingHeader = existing.exists() ? existing.data() as ExternalPlanHeader : null;
+                if (options.expected && existingHeader?.revision !== options.expected.revision && existingHeader?.revision !== plan.revision) {
+                    return planChanged(userId, plan.planId);
+                }
                 let predecessorActivationToWrite: ExternalPlanRevisionActivation | null = null;
                 // #1172: the stored revision a newer one may declare session replacements against.
                 let replacedRevision: AnyExternalTrainingPlan | null = null;
@@ -371,6 +450,7 @@ export class ExternalPlanService {
                             if (existingHeader.revision !== plan.revision || legacyDate !== effectiveFrom) {
                                 return { status: 'INVALID', issues: [{ code: 'activation-history-unavailable', field: 'effectiveFrom', documentPath: `users/${userId}/external_plans/${plan.planId}/activations/${plan.revision}` }] };
                             }
+                            if (options.coach) stageCoachChange(transaction, userId, options.coach);
                             transaction.set(activationRef, {
                                 userId, planId: plan.planId, revision: plan.revision, contentHash: storedHash,
                                 effectiveFrom, activatedAt: existingHeader.importedAt,
@@ -417,6 +497,12 @@ export class ExternalPlanService {
             // and an identical retry returns above before reaching this point.
             const supersession = await this.prepareDeclaredSupersession(transaction, userId, plan, replacedRevision, nowDate);
             if (Array.isArray(supersession)) return { status: 'INVALID', issues: supersession };
+            if (options.expected) {
+                const prior = supersession?.prior ?? await this.readPlacementPrior(transaction, userId, plan.planId, options.expected.revision);
+                if ((prior.overlay?.updatedAt ?? null) !== options.expected.placementUpdatedAt) return planChanged(userId, plan.planId);
+            }
+            const placementChange = options.placement ? this.prepareNewPlacement(userId, plan, options, nowDate) : null;
+            await options.verify?.(transaction);
 
             const header: ExternalPlanHeader = {
                 userId,
@@ -437,13 +523,17 @@ export class ExternalPlanService {
             if (predecessorActivationToWrite) {
                 transaction.set(this.activationRef(userId, plan.planId, predecessorActivationToWrite.revision), predecessorActivationToWrite as unknown as DocumentData);
             }
-            if (supersession) this.stagePlacementChange(transaction, userId, supersession);
+            if (supersession) this.stagePlacementChange(transaction, userId, supersession.change, supersession.prior, options);
+            if (placementChange) this.stagePlacementChange(transaction, userId, placementChange, { overlay: null }, options);
+            if (options.coach) stageCoachChange(transaction, userId, options.coach);
             transaction.set(revisionRef, plan as unknown as DocumentData);
             transaction.set(activationRef, activation as unknown as DocumentData);
             transaction.set(headerRef, header as unknown as DocumentData);
             return { status: 'AVAILABLE', data: { header, plan }, revision: header.contentHash };
             });
         } catch (error: unknown) {
+            // A refused check is the caller's to handle; nothing was written.
+            if (error instanceof PlacementChangedError || error instanceof SessionStartedError) throw error;
             if (getErrorCode(error) === 'permission-denied' && await this.hasNewerStoredRevision(userId, plan.planId, plan.revision)) {
                 return revisionNotNewer(userId, plan.planId);
             }
@@ -650,23 +740,7 @@ export class ExternalPlanService {
                 cursor = page.docs.at(-1);
             }
             const events = docs.map(item => item.data() as PlacementEvent);
-            const validAssignments = (assignments: PlacementEvent['assignments']) => validateExternalPlanPlacement({
-                userId, planId, revision, assignments, updatedAt: '',
-            }).isValid;
-            if (events.some(event => !event || typeof event !== 'object' || event.userId !== userId || event.planId !== planId || event.revision !== revision
-                || !isValidDate(event.changedOn) || typeof event.recordedAt !== 'string'
-                || !Number.isFinite(Date.parse(event.recordedAt))
-                || new Date(event.recordedAt).toISOString() !== event.recordedAt
-                || !validAssignments(event.previous) || !validAssignments(event.assignments)
-                || (event.previousState === undefined ? event.previousStateReason !== undefined
-                    : event.previousState !== 'invalid' || event.previous.length > 0
-                        || !PLACEMENT_PREVIOUS_STATE_REASONS.includes(event.previousStateReason as PlacementPreviousStateReason))
-                || !event.successors || typeof event.successors !== 'object' || Array.isArray(event.successors)
-                || Object.values(event.successors).some(value => !value || !Number.isSafeInteger(value.revision)
-                    || value.revision <= revision || typeof value.sessionId !== 'string' || !value.sessionId)
-                || event.assignments.some(assignment => assignment.status === 'superseded' && !event.successors[assignment.sessionId]
-                    && !event.previous.some(previous => previous.sessionId === assignment.sessionId
-                        && previous.status === 'superseded' && previous.date === assignment.date)))) {
+            if (events.some(event => !isValidPlacementEvent(event, userId, planId, revision))) {
                 return { status: 'INVALID', issues: [{ code: 'invalid-placement-history', documentPath }] };
             }
             return { status: 'AVAILABLE', data: events, revision: String(events.length) };
@@ -675,32 +749,78 @@ export class ExternalPlanService {
         }
     }
 
-    /** Atomically retain each previous overlay alongside the new current read model. */
-    async savePlacement(userId: string, placement: Omit<ExternalPlanPlacement, 'userId' | 'updatedAt'>,
-        successors: PlacementEvent['successors'] = {}): Promise<ExternalPlanPlacement> {
-        const now = new Date();
-        validatedPlacement(userId, placement, now);
-        return runTransaction(getDb(), async transaction => {
-            const prior = await this.readPlacementPrior(transaction, userId, placement.planId, placement.revision);
-            const change = buildPlacementChange(userId, placement, successors, now, prior);
-            this.stagePlacementChange(transaction, userId, change);
-            return change.next;
-        });
+    /** One history event by id; null when missing or malformed. */
+    async getPlacementEvent(userId: string, planId: string, revision: number, eventId: string): Promise<PlacementEvent | null> {
+        const snapshot = await getDoc(doc(getDb(), 'users', userId, 'external_plans', planId, 'revisions', String(revision), 'placement_history', eventId));
+        const event = snapshot.exists() ? snapshot.data() as PlacementEvent : null;
+        return event && isValidPlacementEvent(event, userId, planId, revision) ? event : null;
     }
 
-    /** Reads the overlay a placement write replaces: the revision-scoped doc, else the legacy one. */
+    /** Metadata for the revision's current overlay, or null when there is none that applies. */
+    async getPlacementMeta(userId: string, placement: ExternalPlanPlacement): Promise<PlacementMeta | null> {
+        const snapshot = await getDoc(this.placementMetaRef(userId, placement.planId, placement.revision));
+        return snapshot.exists() ? currentPlacementMeta(snapshot.data(), placement) : null;
+    }
+
+    /** Atomically retain each previous overlay alongside the new current read model. */
+    async savePlacement(userId: string, placement: Omit<ExternalPlanPlacement, 'userId' | 'updatedAt'>,
+        successors: PlacementEvent['successors'] = {}, options: PlacementSaveOptions = {}): Promise<ExternalPlanPlacement> {
+        const now = new Date();
+        validatedPlacement(userId, placement, now);
+        const saved = await runTransaction(getDb(), async transaction => {
+            const prior = await this.readPlacementPrior(transaction, userId, placement.planId, placement.revision);
+            if (options.expectedUpdatedAt !== undefined
+                && (prior.invalid || (prior.overlay?.updatedAt ?? null) !== options.expectedUpdatedAt)) {
+                throw new PlacementChangedError();
+            }
+            await options.verify?.(transaction);
+            const change = buildPlacementChange(userId, placement, successors, now, prior);
+            this.stagePlacementChange(transaction, userId, change, prior, options);
+            if (options.coach) stageCoachChange(transaction, userId, options.coach);
+            return change.next;
+        });
+        if (options.coach) releaseRetainedReads();
+        return saved;
+    }
+
+    /** Reads the overlay a placement write replaces (the revision-scoped doc, else the legacy one) and its metadata. */
     private async readPlacementPrior(transaction: Transaction, userId: string, planId: string, revision: number): Promise<PreviousOverlay> {
         const current = await transaction.get(this.placementRef(userId, planId, revision));
         const legacy = current.exists() ? null : await transaction.get(this.legacyPlacementRef(userId, planId));
         const source = current.exists() ? 'current' : legacy?.exists() ? 'legacy' : null;
-        return readPreviousOverlay(source, source === 'current' ? current.data() : legacy?.data(), userId, planId, revision);
+        const previous = readPreviousOverlay(source, source === 'current' ? current.data() : legacy?.data(), userId, planId, revision);
+        const meta = await transaction.get(this.placementMetaRef(userId, planId, revision));
+        return { ...previous, hasMeta: meta.exists(), meta: meta.exists() ? currentPlacementMeta(meta.data(), previous.overlay) : null };
     }
 
-    private stagePlacementChange(transaction: Transaction, userId: string, change: PlacementChange): void {
-        const eventRef = doc(collection(getDb(), 'users', userId, 'external_plans', change.next.planId,
-            'revisions', String(change.next.revision), 'placement_history'));
-        transaction.set(this.placementRef(userId, change.next.planId, change.next.revision), change.next as unknown as DocumentData);
-        transaction.set(eventRef, change.event as unknown as DocumentData);
+    /**
+     * Writes the overlay, its history event and, once anyone but the athlete has set a date,
+     * the metadata describing it. Accounts that never use coaching or automatic shift get
+     * exactly the documents and fields they always did.
+     */
+    private stagePlacementChange(transaction: Transaction, userId: string, change: PlacementChange, prior: PreviousOverlay,
+        options: Pick<PlacementSaveOptions, 'origin' | 'coach' | 'autoShift' | 'setBy'>): void {
+        const { next } = change;
+        const origin: PlacementOrigin = options.coach ? 'coach' : options.origin ?? 'athlete';
+        const eventRef = doc(collection(getDb(), 'users', userId, 'external_plans', next.planId,
+            'revisions', String(next.revision), 'placement_history'));
+        const event: PlacementEvent = origin === 'athlete' ? change.event
+            : { ...change.event, origin, changedBy: options.coach?.coachUid ?? userId };
+        transaction.set(this.placementRef(userId, next.planId, next.revision), next as unknown as DocumentData);
+        transaction.set(eventRef, event as unknown as DocumentData);
+        if (!prior.hasMeta && origin === 'athlete') return;
+        const meta: PlacementMeta = {
+            userId, planId: next.planId, revision: next.revision, placementUpdatedAt: next.updatedAt,
+            setBy: options.setBy ?? nextSetBy(change.event.previous, next.assignments, prior.meta?.setBy ?? {}, origin),
+            ...(origin === 'auto_shift' && options.autoShift ? { autoShift: { ...options.autoShift, eventId: eventRef.id } } : {}),
+        };
+        transaction.set(this.placementMetaRef(userId, next.planId, next.revision), meta as unknown as DocumentData);
+    }
+
+    private prepareNewPlacement(userId: string, plan: ImportResult['plan'], options: PlanImportOptions, now: Date): PlacementChange {
+        const placement = { planId: plan.planId, revision: plan.revision, assignments: options.placement!.assignments };
+        validatedPlacement(userId, placement, now);
+        return buildPlacementChange(userId, placement, {}, now, { overlay: null });
     }
 
     /**
@@ -711,7 +831,7 @@ export class ExternalPlanService {
      * overwritten (the athlete resets those moves first); so does one naming another owner.
      */
     private async prepareDeclaredSupersession(transaction: Transaction, userId: string, plan: ImportResult['plan'],
-        previousPlan: AnyExternalTrainingPlan | null, now: Date): Promise<PlacementChange | DataIssue[] | null> {
+        previousPlan: AnyExternalTrainingPlan | null, now: Date): Promise<{ change: PlacementChange; prior: PreviousOverlay } | DataIssue[] | null> {
         const planPath = `users/${userId}/external_plans/${plan.planId}`;
         const issues = validateReplacementsAgainstPrevious(plan, previousPlan);
         if (issues.length > 0) {
@@ -729,7 +849,7 @@ export class ExternalPlanService {
             if (!superseded.ok) return [{ code: superseded.code, field: superseded.field, documentPath: placementPath }];
             const placement = { planId: plan.planId, revision: previousPlan.revision, assignments: superseded.assignments };
             validatedPlacement(userId, placement, now);
-            return buildPlacementChange(userId, placement, superseded.successors, now, prior);
+            return { change: buildPlacementChange(userId, placement, superseded.successors, now, prior), prior };
         } catch (error: unknown) {
             if (!(error instanceof PlacementWriteError)) throw error;
             if (error.code === 'owner-mismatch') return [{ code: 'replaced-placement-owner-mismatch', documentPath: placementPath }];

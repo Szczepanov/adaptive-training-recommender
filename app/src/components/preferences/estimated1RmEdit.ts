@@ -1,4 +1,4 @@
-import type { AthletePerformanceProfile } from '../../workouts/models';
+import type { AthletePerformanceProfile, TargetSource } from '../../workouts/models';
 
 function withoutKey<T>(record: Record<string, T> | undefined, key: string): Record<string, T> | undefined {
   const rest = Object.entries(record ?? {}).filter(([id]) => id !== key);
@@ -30,13 +30,15 @@ export function isEstimated1RmInput(value: string): boolean {
 }
 
 /** An athlete's 1RM edit (ADR-0021 D-1RMSRC). A typed value is `manual`, so session
- *  derivation will not replace it; clearing removes value and provenance. The profile-level
+ *  derivation will not replace it (a coach's entry is `coach`, equally protected); clearing
+ *  removes value and provenance. The profile-level
  *  `measuredAt` is left alone: it dates FTP and pace targets, which this edit did not measure. */
 export function applyEstimated1RmEdit(
   profile: AthletePerformanceProfile | undefined,
   exerciseId: string,
   value: string,
   nowIso: string,
+  source: Extract<TargetSource, 'manual' | 'coach'> = 'manual',
 ): AthletePerformanceProfile {
   const current = profile ?? {};
   if (!isEstimated1RmInput(value)) return current;
@@ -53,7 +55,7 @@ export function applyEstimated1RmEdit(
       estimated1RmKg: { ...current.strength?.estimated1RmKg, [exerciseId]: kg },
     },
     // computedAt is set so a merge write cannot leave a stale derived timestamp.
-    estimated1RmSources: { ...current.estimated1RmSources, [exerciseId]: { source: 'manual', computedAt: nowIso } },
+    estimated1RmSources: { ...current.estimated1RmSources, [exerciseId]: { source, computedAt: nowIso } },
   };
 }
 
