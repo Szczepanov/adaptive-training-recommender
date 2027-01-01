@@ -94,3 +94,12 @@ button.garmin-sync-badge:disabled {
         transform: rotate(360deg);
     }
 }
+
+/* Phones with a wide system font have no room for the label on one line beside the brand. */
+@media (max-width: 600px) {
+    .garmin-sync-badge {
+        white-space: normal;
+        text-align: left;
+        line-height: 1.15;
+    }
+}

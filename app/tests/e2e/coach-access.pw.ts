@@ -114,9 +114,10 @@ test('missed sessions move when the athlete opens the app, and "I did it" moves 
   await expect(page.getByText(/so your plan moved/)).toHaveCount(0);
 });
 
-/** Phone width: nothing may scroll sideways on the screen that is open now. */
+/** Phone width: nothing may scroll sideways on the screen that is open now, also with a wide system font. */
 async function expectFitsPhone(page: Page): Promise<void> {
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 }
 
