@@ -1,10 +1,28 @@
-import { doc, setDoc, type WriteBatch } from 'firebase/firestore';
+import { deleteField, doc, setDoc, type WriteBatch } from 'firebase/firestore';
 import { getDocRetained } from './firestoreReadRetention';
 import { getDb } from '../firebase';
 import type { StrengthSession, UserPreferences } from '../engine/models';
 import type { DataState } from '../engine/dataState';
 import { validatePreferences } from '../engine/validation';
 import { deriveOneRepMaxUpdatesForSession, type OneRepMaxDerivationOutcome } from '../workouts/oneRepMaxWriteback';
+
+/** Write payload with `deleteField()` for each explicitly cleared 1RM: a merge write never
+ *  removes map keys. Deletions are never inferred from the stored document, which may hold
+ *  an estimate derived after the caller's copy was loaded. */
+function withClearedEstimated1Rms(prefs: UserPreferences, clearedIds: readonly string[]) {
+    if (clearedIds.length === 0) return prefs;
+    const profile = prefs.performanceProfile;
+    const deletions = Object.fromEntries(clearedIds.map(id => [id, deleteField()]));
+    return {
+        ...prefs,
+        performanceProfile: {
+            ...profile,
+            estimated1RmKg: { ...profile?.estimated1RmKg, ...deletions },
+            strength: { ...profile?.strength, estimated1RmKg: { ...profile?.strength?.estimated1RmKg, ...deletions } },
+            estimated1RmSources: { ...profile?.estimated1RmSources, ...deletions },
+        },
+    };
+}
 
 export class PreferencesService {
     private readonly collectionPath = 'preferences';
@@ -46,7 +64,7 @@ export class PreferencesService {
     /**
      * Create or update user preferences
      */
-    async upsertPreferences(userId: string, prefsData: Partial<UserPreferences>, existingPrefsArg?: UserPreferences | null, batch?: WriteBatch): Promise<UserPreferences> {
+    async upsertPreferences(userId: string, prefsData: Partial<UserPreferences>, existingPrefsArg?: UserPreferences | null, batch?: WriteBatch, options?: { clearedEstimated1RmIds?: readonly string[] }): Promise<UserPreferences> {
         try {
             // Get existing preferences to merge with
             const existingPrefs = existingPrefsArg !== undefined ? existingPrefsArg : await this.getPreferences(userId);
@@ -96,10 +114,11 @@ export class PreferencesService {
             // caller-owned WriteBatch instead of committed here -- the caller commits once,
             // atomically, alongside whatever other write depends on this one landing too.
             const docRef = doc(getDb(), 'users', userId, this.collectionPath, this.singletonDocId);
+            const payload = withClearedEstimated1Rms(validatedPrefs, options?.clearedEstimated1RmIds ?? []);
             if (batch) {
-                batch.set(docRef, validatedPrefs, { merge: true });
+                batch.set(docRef, payload, { merge: true });
             } else {
-                await setDoc(docRef, validatedPrefs, { merge: true });
+                await setDoc(docRef, payload, { merge: true });
             }
 
             return validatedPrefs;

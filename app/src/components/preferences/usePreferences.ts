@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { preferencesService } from '../../services/preferencesService';
 import { trainingIntentProfileService } from '../../services/trainingIntentProfileService';
 import { DEFAULT_TRAINING_INTENT_PROFILE } from '../../engine/evergreenStrategy';
 import type { UserPreferences, TrainingIntentProfile, TrainingPriority } from '../../engine/models';
 import { getErrorMessage } from '../../utils/errors';
+import { applyEstimated1RmEdit, isEstimated1RmInput, nextClearedIds } from './estimated1RmEdit';
 
 export type TrainingIntentProfileDraft = Omit<TrainingIntentProfile, 'userId' | 'createdAt' | 'updatedAt'>;
 
@@ -22,6 +23,12 @@ export function usePreferences(userId: string) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasChanges, setHasChanges] = useState(false);
+  // Explicit clears awaiting a save; a merge write cannot express them from the profile alone.
+  const clearedEstimated1RmIds = useRef<ReadonlySet<string>>(new Set());
+  const latestDraft = useRef({ preferences, trainingIntentProfile });
+  useEffect(() => {
+    latestDraft.current = { preferences, trainingIntentProfile };
+  }, [preferences, trainingIntentProfile]);
 
   const loadPreferences = useCallback(async () => {
     try {
@@ -30,6 +37,7 @@ export function usePreferences(userId: string) {
         preferencesService.getPreferences(userId),
         trainingIntentProfileService.getProfileState(userId),
       ]);
+      clearedEstimated1RmIds.current = new Set();
 
       if (!prefs) {
         // Initialize with defaults
@@ -71,11 +79,21 @@ export function usePreferences(userId: string) {
     try {
       setSaving(true);
       setError(null);
+      const savedClearedIds = [...clearedEstimated1RmIds.current];
       await Promise.all([
-        preferencesService.upsertPreferences(userId, preferences),
+        preferencesService.upsertPreferences(userId, preferences, undefined, undefined, {
+          clearedEstimated1RmIds: savedClearedIds,
+        }),
         trainingIntentProfileService.upsert(userId, trainingIntentProfile),
       ]);
-      setHasChanges(false);
+      clearedEstimated1RmIds.current = new Set(
+        [...clearedEstimated1RmIds.current].filter(id => !savedClearedIds.includes(id)),
+      );
+      // An edit made while the write was in flight is not saved yet.
+      const draft = latestDraft.current;
+      if (draft.preferences === preferences && draft.trainingIntentProfile === trainingIntentProfile) {
+        setHasChanges(false);
+      }
     } catch (err: unknown) {
       setError(getErrorMessage(err) || 'Failed to save preferences');
     } finally {
@@ -201,21 +219,16 @@ export function usePreferences(userId: string) {
   }, []);
 
   const updateEstimated1Rm = useCallback((exerciseId: string, value: string) => {
-    setPreferences(current => {
-      if (!current) return current;
-      const estimated1RmKg = { ...(current.performanceProfile?.estimated1RmKg ?? {}) };
-      if (value.trim() === '') delete estimated1RmKg[exerciseId];
-      else estimated1RmKg[exerciseId] = Number(value);
-      setHasChanges(true);
-      return {
-        ...current,
-        performanceProfile: {
-          ...current.performanceProfile,
-          estimated1RmKg,
-          measuredAt: new Date().toISOString()
-        }
-      };
+    // Before preferences load there is nothing to edit, so no clear or unsaved change is recorded.
+    if (!latestDraft.current.preferences || !isEstimated1RmInput(value)) return;
+
+    clearedEstimated1RmIds.current = nextClearedIds(clearedEstimated1RmIds.current, exerciseId, value);
+    const nowIso = new Date().toISOString();
+    setPreferences(current => current && {
+      ...current,
+      performanceProfile: applyEstimated1RmEdit(current.performanceProfile, exerciseId, value, nowIso),
     });
+    setHasChanges(true);
   }, []);
 
   const addPreferredModality = useCallback((modality: string) => {

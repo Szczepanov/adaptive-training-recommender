@@ -259,6 +259,11 @@ Field-level ownership prevents an import from overwriting values whose source is
 `coach`. An existing unowned active value is conservatively adopted as `manual`; Garmin may
 update an active field only when that field is absent or already Garmin-owned.
 
+Strength 1RMs follow ADR-0021 D-1RMSRC instead, with per-lift provenance in `estimated1RmSources`.
+A value typed in Preferences is stored as `manual` and session derivation never replaces it;
+clearing it deletes the value and its source, so estimates resume. A 1RM with no recorded source
+stays replaceable by the next qualifying session until the athlete keeps or retypes it.
+
 Current profile import is best-effort and runs after a successful live daily sync. Historical
 `backfill` and `rebuild` do not rewrite today's performance profile into old dates.
 
