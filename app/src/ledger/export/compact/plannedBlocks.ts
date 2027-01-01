@@ -106,9 +106,15 @@ function coveredPlacements(ledger: LedgerExport): ReadonlySet<string> {
         .map(row => row.id));
 }
 
+/** Ids already printed. A planned row and its stored placement share one id but may not both be shown. */
+export interface ConsumedSchedule {
+    placements: Set<string>;
+    planned: Set<string>;
+}
+
 /** The schedule for the dates `includes` selects; ids that need no reprint are added to `consumed`. */
 export function scheduleSection(
-    ledger: LedgerExport, includes: (date: string) => boolean, emptyText: string, consumed: Set<string>,
+    ledger: LedgerExport, includes: (date: string) => boolean, emptyText: string, consumed: ConsumedSchedule,
 ): string[] {
     const inSection = <T extends { observedOn: string | null }>(row: T) => row.observedOn !== null && includes(row.observedOn);
     const collection = ledger.coachingHistory.plannedSessions;
@@ -116,10 +122,8 @@ export function scheduleSection(
     const covered = coveredPlacements(ledger);
     const others = ledger.coachingHistory.placements.items
         .filter(row => inSection(row) && !covered.has(row.id)).sort(byDate);
-    const disagreeing = new Set(ledger.coachingHistory.placements.items
-        .filter(row => !covered.has(row.id)).map(row => row.id));
-    planned.filter(row => !disagreeing.has(row.id)).forEach(row => consumed.add(row.id));
-    others.forEach(row => consumed.add(row.id));
+    planned.forEach(row => consumed.planned.add(row.id));
+    [...planned.filter(row => covered.has(row.id)), ...others].forEach(row => consumed.placements.add(row.id));
     return [
         ...scheduleStateLine(ledger),
         ...(planned.length ? plannedLines(ledger, planned) : collection.state === 'measured' ? [emptyText] : []),

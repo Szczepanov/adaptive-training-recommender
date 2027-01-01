@@ -133,6 +133,36 @@ describe('readPlannedSchedule', () => {
         ]))).toEqual(['Top set: 3×5 per side, RPE 8', 'Lift: 3×5 alternating @ 90% of Top set, RIR 2–3']);
     });
 
+    it('labels values outside what the field can mean', async () => {
+        const dose = { kind: 'repetition', sets: 3, reps: 5 };
+        expect(await linesFor(defined([
+            exercise({ id: 'a', dose, rest: -120, effort: { rpe: 99 } }),
+            exercise({ id: 'b', dose, rest: { min: 180, max: 60 }, effort: { rir: -1 } }),
+            exercise({ id: 'c', dose, rest: 0, effort: { rir: 0 } }),
+        ]))).toEqual([
+            'Lift: 3×5, RPE not readable, rest not readable',
+            'Lift: 3×5, RIR not readable, rest not readable',
+            'Lift: 3×5, RIR 0, rest 0 s',
+        ]);
+    });
+
+    it('lets block rounds set the number of sets, as the runner does', async () => {
+        expect(await linesFor(defined([
+            exercise({ id: 'a', dose: { kind: 'repetition', sets: 1, reps: 5 } }),
+            exercise({ id: 'b', dose: { kind: 'checkoff', rounds: 2 } }),
+        ], 4))).toEqual(['Lift: 4×5, 4 block rounds', 'Lift: checkoff, 4 block rounds']);
+    });
+
+    it('keeps the notes of steps that are not exercises, in order', async () => {
+        const dose = { kind: 'repetition', sets: 3, reps: 5 };
+        expect(await linesFor(defined([
+            exercise({ id: 'a', dose }),
+            { id: 'r', kind: 'rest', title: 'Long rest', notes: 'Walk, do not sit' },
+            { id: 't', kind: 'transition', title: 'Move' },
+            exercise({ id: 'b', dose }),
+        ]))).toEqual(['Lift: 3×5', 'Long rest (rest step); note: Walk, do not sit', 'Lift: 3×5']);
+    });
+
     it('degrades only the unreadable session', async () => {
         await seedPlans([{ plan: { ...basePlan, restDays: [], sessions: [
             { ...session('bad', 1, 'friday'), definition: { ...squat, blocks: null } } as never, session('ok', 2, 'friday')] },

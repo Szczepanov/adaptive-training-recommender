@@ -12,7 +12,8 @@ import type { LedgerPurpose, LedgerState } from '../ledger/export/schema';
 import { PLACEMENT_FORWARD_DAYS, warsawDateOf } from '../ledger/export/window';
 import { worstState } from '../ledger/export/ledgerValue';
 import { stepTiming } from '../sessions/externalStepTiming';
-import type { SessionDefinition } from '../sessions/models';
+import type { SessionDefinition, SessionStep } from '../sessions/models';
+import { stepName } from '../sessions/stepDisplay';
 import { plannedDoseText } from '../training-occurrence/completedWorkoutMarkdown';
 import { prescriptionContexts } from '../training-occurrence/prescriptionContext';
 import { buildStructuredStepDetails } from '../training-occurrence/structuredSetDetail';
@@ -24,25 +25,26 @@ export interface PlannedScheduleRead {
     reason?: string;
 }
 
-/** `Name: 4×5 @ 117.5 kg, RPE 7, rest 180 s (warm-up); note: …; stop if: …` per exercise step. */
+function remarks(step: SessionStep): string[] {
+    return [
+        step.notes?.trim() ? `note: ${step.notes}` : '',
+        step.stopConditions?.length ? `stop if: ${step.stopConditions.join(', ')}` : '',
+    ].filter(Boolean);
+}
+
+/** `Name: 4×5 @ 117.5 kg, RPE 7, rest 180 s (warm-up); note: …; stop if: …` per exercise step;
+ *  any other step appears only when it has a note or a stop condition. */
 function prescriptionLines(definition: SessionDefinition): string[] {
     const contexts = prescriptionContexts(definition);
-    const authored = new Map(definition.blocks.flatMap(block => block.steps.map(step => [step.id, { block, step }] as const)));
-    return buildStructuredStepDetails(definition, [], []).map(detail => {
-        const { block, step } = authored.get(detail.stepId)!;
-        const rounds = block.rounds === undefined ? ''
-            : typeof block.rounds === 'number' ? String(block.rounds) : `${block.rounds.min}–${block.rounds.max}`;
-        const marks = [
-            block.role === 'warmup' ? 'warm-up' : '',
-            detail.isOptional ? 'optional' : '',
-            rounds ? `block rounds: ${rounds}` : '',
-        ].filter(Boolean);
-        return [
-            `${detail.title}: ${plannedDoseText(detail.prescribed, contexts.get(detail.stepId))}${marks.length ? ` (${marks.join(', ')})` : ''}`,
-            detail.prescribed.notes ? `note: ${detail.prescribed.notes}` : '',
-            step.stopConditions?.length ? `stop if: ${step.stopConditions.join(', ')}` : '',
-        ].filter(Boolean).join('; ');
-    });
+    const details = new Map(buildStructuredStepDetails(definition, [], []).map(detail => [detail.stepId, detail]));
+    return definition.blocks.flatMap(block => block.steps.flatMap(step => {
+        const detail = details.get(step.id);
+        const notes = remarks(step);
+        if (!detail) return notes.length ? [[`${stepName(step)} (${step.kind} step)`, ...notes].join('; ')] : [];
+        const marks = [block.role === 'warmup' ? 'warm-up' : '', detail.isOptional ? 'optional' : ''].filter(Boolean);
+        const dose = plannedDoseText(detail.prescribed, contexts.get(step.id));
+        return [[`${detail.title}: ${dose}${marks.length ? ` (${marks.join(', ')})` : ''}`, ...notes].join('; ')];
+    }));
 }
 
 type StoredSession = PlacedSession['session'];

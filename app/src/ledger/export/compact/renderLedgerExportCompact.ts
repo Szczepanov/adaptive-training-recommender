@@ -667,6 +667,7 @@ export function coachingHistorySection(
     ledger: LedgerExport,
     skipIds: SkipIds = NO_SKIP,
     checkpoint?: PreviousContext,
+    plannedSkipIds: SkipIds = NO_SKIP,
 ): string[] {
     const previous = ledger.purpose === 'morning' && isCurrentFormat(checkpoint) ? checkpoint : undefined;
     const revDelta = previous
@@ -701,7 +702,7 @@ export function coachingHistorySection(
         else if (name === 'planRevisions') {
             const combinedSkip = new Set([...skipIds, ...revUnchangedIds]);
             lines.push(...planRevisionsLines(ledger, combinedSkip, revSkippedLabel, revUnchangedNote));
-        } else lines.push(...collectionLines(name, rows, skipIds));
+        } else lines.push(...collectionLines(name, rows, name === 'plannedSessions' ? plannedSkipIds : skipIds));
     }
     if (emptyMeasured.length) lines.push(`no rows (measured): ${emptyMeasured.map(text).join(', ')}`, '');
     return ['## Coaching history', ...revHead, ...lines];
@@ -733,7 +734,7 @@ export function renderLedgerExportCompact(ledger: LedgerExport, options?: Compac
         ...factsSection(ledger, consumed),
         ...derivedSection(ledger, today.baselinedCollections, today.baselinedFields, today.renderedDeltas),
         ...userContextSection(ledger, checkpoint),
-        ...coachingHistorySection(ledger, consumed, ledger.purpose === 'morning' ? checkpoint : undefined),
+        ...coachingHistorySection(ledger, consumed, ledger.purpose === 'morning' ? checkpoint : undefined, today.consumedPlannedIds),
     ];
     if (ledger.legacyEngine !== null) lines.push('', '## Legacy engine (opt-in opinions)', text(ledger.legacyEngine));
     return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;

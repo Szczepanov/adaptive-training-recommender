@@ -45,7 +45,7 @@ detail: copy the session report from History
 
 ## Upcoming (2026-11-21…2026-12-04)
 planned sessions (external_plan_schedule; adaptive):
-2026-11-21 rest day (authored) plan-1@2:rest:2026-11-21
+2026-11-21 rest day (authored) plan-1@2/rest/2026-11-21
 2026-11-22 Tempo intervals [key] (planned) plan-1@2:s3
 strength · intensity moderate · 30–60 min
 summary: Short activation ride

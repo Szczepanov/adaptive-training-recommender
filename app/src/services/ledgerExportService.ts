@@ -144,7 +144,8 @@ export class LedgerExportService {
         ]);
         const executionRows = executions.status === 'fulfilled' ? executions.value.executions : [];
         const executionMap = new Map(executionRows.map(row => [row.execution.executionId, row]));
-        const executionsReadable = executions.status === 'fulfilled' && executions.value.invalidRecords === 0;
+        // Invalid records withhold only the occurrences they belong to (see `projectStructuredWork`).
+        const executionsReadable = executions.status === 'fulfilled';
         const resolvePinned = pinnedResolver(userId);
         records.performedOccurrences = performed.status === 'fulfilled' ? await Promise.all(performed.value.map(async occurrence => ({
             ...occurrence, ...await projectStructuredWork(userId, occurrence.sourceRefs, executionMap, executionsReadable, resolvePinned,

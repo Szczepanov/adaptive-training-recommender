@@ -79,6 +79,32 @@ describe('exerciseSets', () => {
         expect(lines).toContain('Not performed: Back-off (planned 2 rounds @ 90% of Top set)');
     });
 
+    it('counts block rounds as the planned sets, like the exported set count', async () => {
+        const circuit = { ...definition, blocks: [{ ...definition.blocks[0], executionMode: 'circuit', rounds: 4,
+            steps: [{ id: 'row', kind: 'exercise', title: 'Row', dose: { kind: 'repetition', sets: 1, reps: 5 } }] }] };
+        const result = await projectWith(circuit, []);
+        expect(linesOf(result)).toEqual(['Not performed: Row (planned 4×5, 4 block rounds)']);
+        expect(result.setCounts?.planned).toEqual({ value: 4 });
+    });
+
+    it('accepts any recorded effort, not only RIR or RPE', async () => {
+        const lines = linesOf(await projectWith(definition, [
+            entry('squat', { reps: 5, gauge: { scale: 'velocity_loss', percent: 20 } }),
+            entry('squat', { reps: 5, gauge: { scale: 'technical', met: true } }),
+        ]));
+        expect(lines.join('\n')).toMatch(/velocity loss 20%[^]*technique met/);
+        expect(lines.join('\n')).not.toContain('effort not recorded');
+    });
+
+    it('withholds only the session whose stored sets are partly invalid', async () => {
+        const rows = new Map([['exec-1', record as never], ['exec-2', { ...record, invalidEntries: 1 } as never]]);
+        const of = (executionId: string) => projectStructuredWork('owner', [{ kind: 'structured_execution', executionId }],
+            rows, true, (async () => ({ definition })) as never);
+        expect(linesOf(await of('exec-1'))).not.toHaveLength(0);
+        expect(await of('exec-2')).toMatchObject({ exerciseSets: { value: null, state: 'unavailable' },
+            setCounts: { work: { value: null, state: 'unavailable' } } });
+    });
+
     it.each([
         [{ status: 'read', queued: 0, failed: 2 }, '2 logged changes failed to save on this device'],
         [{ status: 'unreadable' }, "this device's save queue could not be read"],

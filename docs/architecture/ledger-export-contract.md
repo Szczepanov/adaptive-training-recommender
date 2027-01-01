@@ -97,8 +97,8 @@ Output starts with `# Ledger update — <asOfDate> (<purpose>)`, then:
    with the validated `workSets`/`plannedSets`/`warmupSets` (an absent count prints its state, never 0),
    session RPE from the responses named in `linkedResponseIds`, the executed definition, and the
    planned session title joined through `plannedToPerformed`. When `workSets` is present, a
-   `detail:` line points readers to the exported `exerciseSets` under Facts (rest times) or, when
-   they are not exported, to the separate
+   `detail:` line points readers to the exported `exerciseSets` under Facts, and to History for rest
+   times, which the export does not read. When the sets are not exported it points to the separate
    `completed_workout_v1` session report (`training-occurrence/completedWorkoutJsonExport.ts`
    `exportCompletedWorkoutToJson` and `training-occurrence/completedWorkoutMarkdown.ts`
    `formatCompletedWorkoutMarkdown`, copied from History **Copy for AI** or Home **Copy session for
@@ -261,9 +261,10 @@ overlays record only departures, so the service (`services/ledgerPlannedSchedule
 `activeExternalPlanService.getGovernedPlanDays` (invalid headers fail, an invalid overlay
 degrades), using that range's fixed activities. Each date comes from the plan that governs it.
 One row per placed session of any status (id `<planId>@<revision>:<sessionId>`) and one per
-authored rest day (`<planId>@<revision>:rest:<date>`, session-only fields `not_applicable`).
+authored rest day (`<planId>@<revision>/rest/<date>`, which no session id can match, session-only fields `not_applicable`).
 `changedByAthlete` is true only when a stored assignment exists for the session and is not
-`superseded` (an import writes those), and `invalid` when the overlay is unreadable. `prescription` is one plain-text line per exercise step, dosed by
+`superseded` (an import writes those), and `invalid` when the overlay is unreadable. `prescription` is one plain-text line per exercise step (other steps appear only when they carry a
+note or stop condition), dosed by
 the session report's formatter (`completedWorkoutMarkdown.ts` `plannedDoseText`).
 
 The collection is `measured` with no rows when no plan covers the range. An unreadable plan gives
@@ -274,14 +275,16 @@ resolved: `unavailable`, reason `as_of_date_in_past`.
 
 **`facts.performedTraining[].exerciseSets`** is the session report's exercise blocks as plain
 lines (`plainExerciseLines`): heading with the planned dose, warm-up and work sets, swaps, added
-and not-performed exercises. A work set without RIR or RPE says `effort not recorded`. Rest events
+and not-performed exercises. A work set with no recorded effort of any kind says `effort not recorded`. Rest events
 are not read, so nothing is said about rest. When this device's diary save queue holds failed
 writes or cannot be read, the block says the set log may be incomplete and exercises without sets
 read `Unknown`, as in the session report. `performed as` appears only when the performed exercise
 differs from the authored one. Headings also carry laterality, legacy `kind`/`target` effort,
-checkoff rounds and the step a relative load refers to. Content that cannot be formatted gives
+checkoff rounds, the step a relative load refers to, and block rounds, which replace the step's own
+sets as they do in the runner. Content that cannot be formatted gives
 `null` with state `invalid` for that occurrence only (likewise a planned session's
-`prescription`); unreadable rest, effort, tempo or load values are labelled `not readable`. Unreadable executions or definitions give `null` with
+`prescription`); unreadable, reversed or out-of-range rest, effort, tempo or load values are labelled `not readable`.
+Stored sets that fail validation withhold detail and set counts for that occurrence only. Unreadable executions or definitions give `null` with
 the same states as the set counts. `morning` exports are `not_applicable`; `planning` keeps the
 newest 12 occurrences with at most 40 lines each and `diagnostic` 30 with 80
 (`PURPOSE_BOUNDS`), by date then id. Cut lines are counted in a final `… N more lines omitted`

@@ -47,14 +47,21 @@ function range(value: RangeOrNumber): string {
 }
 
 // Stored revisions may hold values the definition validator never checked (rest, effort, tempo).
-function isRange(value: unknown): value is RangeOrNumber {
-    if (Number.isFinite(value)) return true;
-    const bounds = value as { min?: unknown; max?: unknown } | null;
-    return typeof bounds === 'object' && bounds !== null && Number.isFinite(bounds.min) && Number.isFinite(bounds.max);
+interface Limits { min: number; max: number }
+const RIR_LIMITS: Limits = { min: 0, max: 10 };
+const RPE_LIMITS: Limits = { min: 1, max: 10 };
+const REST_LIMITS: Limits = { min: 0, max: Infinity };
+
+function isRange(value: unknown, limits: Limits): value is RangeOrNumber {
+    const within = (item: unknown): item is number =>
+        typeof item === 'number' && Number.isFinite(item) && item >= limits.min && item <= limits.max;
+    if (typeof value !== 'object' || value === null) return within(value);
+    const { min, max } = value as { min?: unknown; max?: unknown };
+    return within(min) && within(max) && min <= max;
 }
 
-function labelled(value: unknown, print: (readable: RangeOrNumber) => string, label: string): string {
-    return isRange(value) ? print(value) : `${label} not readable`;
+function labelled(value: unknown, limits: Limits, print: (readable: RangeOrNumber) => string, label: string): string {
+    return isRange(value, limits) ? print(value) : `${label} not readable`;
 }
 
 function loadText(load: SessionLoad, safe: SafeText, priorStep?: string): string {
@@ -78,20 +85,22 @@ function exerciseRefLabel(ref: ExerciseRef, safe: SafeText): string {
 
 /** `3×4–6 @ 120 kg, RPE 8, rest 180 s, tempo 3-1-1-0`; only parts present are printed. */
 function prescriptionText(p: ExportedPrescription, safe: SafeText, context: PrescriptionContext = {}): string {
-    const sets = p.reps !== undefined ? `${p.sets}×${range(p.reps)}`
-        : p.seconds !== undefined ? `${p.sets}×${range(p.seconds)} s`
-            : p.meters !== undefined ? `${p.sets}×${range(p.meters)} m`
-                : `${p.sets} sets`;
+    const count = range(context.blockRounds ?? p.sets);
+    const sets = p.reps !== undefined ? `${count}×${range(p.reps)}`
+        : p.seconds !== undefined ? `${count}×${range(p.seconds)} s`
+            : p.meters !== undefined ? `${count}×${range(p.meters)} m`
+                : `${count} sets`;
     const dose = [context.dose ?? sets, context.laterality].filter(Boolean).join(' ');
     const parts = [p.load ? `${dose} @ ${loadText(p.load, safe, context.priorStep)}` : dose];
     const authored = p.targetRir !== undefined || p.targetRpe !== undefined;
     const rir = authored ? p.targetRir : context.rir;
     const rpe = authored ? p.targetRpe : context.rpe;
-    if (rir !== undefined) parts.push(labelled(rir, value => `RIR ${range(value)}`, 'RIR'));
-    if (rpe !== undefined) parts.push(labelled(rpe, value => `RPE ${range(value)}`, 'RPE'));
+    if (rir !== undefined) parts.push(labelled(rir, RIR_LIMITS, value => `RIR ${range(value)}`, 'RIR'));
+    if (rpe !== undefined) parts.push(labelled(rpe, RPE_LIMITS, value => `RPE ${range(value)}`, 'RPE'));
     if (context.effortUnreadable) parts.push('effort not readable');
-    if (p.restSeconds !== undefined) parts.push(labelled(p.restSeconds, value => `rest ${range(value)} s`, 'rest'));
+    if (p.restSeconds !== undefined) parts.push(labelled(p.restSeconds, REST_LIMITS, value => `rest ${range(value)} s`, 'rest'));
     if (p.tempo) parts.push(typeof p.tempo === 'string' ? `tempo ${safe(p.tempo)}` : 'tempo not readable');
+    if (context.blockRounds !== undefined) parts.push(`${count} block ${context.blockRounds === 1 ? 'round' : 'rounds'}`);
     return parts.join(', ');
 }
 
@@ -162,9 +171,8 @@ function workSetLine(
     // A trailing rest that ran until the session ended is not a rest the athlete took.
     const rest = set.rest && set.rest.endReason !== 'session_ended' ? ` · rest ${set.rest.actualSeconds} s` : '';
     const swap = set.performedExercise ? ` · performed as ${exerciseRefLabel(set.performedExercise, safe)}` : '';
-    const unrecorded = markMissingEffort && EFFORT_KINDS.has(set.kind)
-        && set.effort?.rir === undefined && set.effort?.rpe === undefined ? ', effort not recorded' : '';
-    return `${set.setNumber}: ${sidePrefix(set)}${setBody(set)}${effortText(set)}${unrecorded}${rest}${swap}${governingChoiceText(set, choices, logComplete, safe)}`;
+    const effort = effortText(set) || (markMissingEffort && EFFORT_KINDS.has(set.kind) ? ', effort not recorded' : '');
+    return `${set.setNumber}: ${sidePrefix(set)}${setBody(set)}${effort}${rest}${swap}${governingChoiceText(set, choices, logComplete, safe)}`;
 }
 
 function exerciseHeading(exercise: ExportedExercise, safe: SafeText, context?: PrescriptionContext): string {
@@ -351,7 +359,7 @@ export interface PlainExerciseOptions {
 
 /**
  * The session report's exercise blocks as plain lines: headings without the Markdown marker,
- * detail lines indented, a work set without RIR/RPE saying so, and the report's set-log warning
+ * detail lines indented, a work set without any recorded effort saying so, and the report's set-log warning
  * when the log is incomplete. Rest events are not an input, so nothing is said about rest.
  */
 export function plainExerciseLines(

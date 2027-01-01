@@ -34,7 +34,9 @@ describe('external plan import notices', () => {
         const html = preview(['Session s1, step a: "weight" is not a recognised field and will be ignored.']);
         expect(html).toContain('Ignored fields');
         expect(html).toContain('is not a recognised field');
-        expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Import this plan<\/button>/);
+        const [button] = html.match(/<button[^>]*>Import this plan<\/button>/) ?? [];
+        expect(button).toBeDefined();
+        expect(button).not.toContain('disabled');
     });
 
     it('caps the list and counts the rest', () => {

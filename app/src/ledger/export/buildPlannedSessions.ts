@@ -10,8 +10,9 @@ type Field = typeof PLANNED_SESSION_FIELDS[number];
 const REST_FIELDS: ReadonlySet<Field> = new Set(['kind', 'planId', 'revision', 'date']);
 
 export function plannedRowId(row: PlannedSessionInput): string {
-    const suffix = row.kind === 'rest' ? `rest:${row.date}` : row.sessionId;
-    return `${row.planId}@${row.revision}:${suffix}`;
+    const revision = `${row.planId}@${row.revision}`;
+    // A session id may itself read `rest:<date>`, so rest days use a separator sessions never have.
+    return row.kind === 'rest' ? `${revision}/rest/${row.date}` : `${revision}:${row.sessionId}`;
 }
 
 function values(row: PlannedSessionInput): Record<Field, LedgerValue<unknown>> {

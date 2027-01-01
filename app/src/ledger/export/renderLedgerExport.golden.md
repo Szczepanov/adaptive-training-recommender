@@ -1546,7 +1546,7 @@ observedOn: 2026-11-20
 | prescription | &#91;"Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s"&#93; | Not specified | adaptive | measured | 2026-11-20 |
 | fallback | Not recorded | Not specified | adaptive | not_recorded | 2026-11-20 |
 
-#### plan-1@2:rest:2026-11-21
+#### plan-1@2/rest/2026-11-21
 
 observedOn: 2026-11-21
 

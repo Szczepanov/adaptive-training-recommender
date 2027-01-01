@@ -114,7 +114,8 @@ export async function projectStructuredWork(
     const ids = sourceRefs.flatMap(ref => (ref.kind === 'structured_execution' && ref.executionId ? [ref.executionId] : []));
     if (ids.length === 0) return { structuredExecutionIds: [] };
     const linked = ids.map(id => executions.get(id));
-    if (!executionsReadable || linked.some(row => row === undefined)) {
+    // An invalid execution document is absent from the map; invalid entries are counted on their row.
+    if (!executionsReadable || linked.some(row => !row || row.invalidEntries)) {
         const unavailable = absentCount('unavailable');
         return {
             structuredExecutionIds: ids,

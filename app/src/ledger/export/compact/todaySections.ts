@@ -11,13 +11,15 @@ import {
 } from './baselineLines.ts';
 import { dominantSource, groupLabel } from './compactLines.ts';
 import { flagScopeParts } from './flagLines.ts';
-import { scheduleSection } from './plannedBlocks.ts';
+import { scheduleSection, type ConsumedSchedule } from './plannedBlocks.ts';
 import { yesterdaySection } from './yesterdaySection.ts';
 
 export interface TodaySections {
     lines: string[];
     /** Record ids already shown here; later sections skip them so nothing is printed twice. */
     consumedIds: ReadonlySet<string>;
+    /** Planned-session ids already shown; a stored placement with the same id is tracked above. */
+    consumedPlannedIds: ReadonlySet<string>;
     /** Fact collections whose baselined fields and 28d deltas were rendered under Today. */
     baselinedCollections: ReadonlySet<'recovery' | 'checkins'>;
     /** Individual field names that had a non-null Today value with inline baseline info. */
@@ -59,7 +61,7 @@ function todayRecords(
         ...rows.flatMap(row => baselinedRecordLines(ledger, row, derivedId, triplets, group, renderedDeltas))];
 }
 
-function upcomingSection(ledger: LedgerExport, consumed: Set<string>): string[] {
+function upcomingSection(ledger: LedgerExport, consumed: ConsumedSchedule): string[] {
     const forward = PLACEMENT_FORWARD_DAYS[ledger.purpose];
     if (forward === 0) return [];
     const start = addDaysToLocalDateString(ledger.asOfDate, 1);
@@ -72,6 +74,7 @@ function upcomingSection(ledger: LedgerExport, consumed: Set<string>): string[] 
 /** Today, Yesterday and Upcoming: what the athlete needs first; sets the ids they consumed. */
 export function renderTodaySections(ledger: LedgerExport): TodaySections {
     const consumed = new Set<string>();
+    const schedule: ConsumedSchedule = { placements: consumed, planned: new Set() };
     const baselinedCollections = new Set<'recovery' | 'checkins'>();
     const baselinedFields = new Set<string>();
     const renderedDeltas = new Set<string>();
@@ -83,10 +86,10 @@ export function renderTodaySections(ledger: LedgerExport): TodaySections {
         ...todayRecords(ledger, 'recovery', ledger.facts.recovery, 'biometric_baselines', RECOVERY_BASELINE_TRIPLETS, consumed, baselinedFields, renderedDeltas),
         flagsLine(ledger.flags, ledger.asOfDate),
         ...scheduleSection(ledger, date => date === ledger.asOfDate,
-            `planned: no session or rest day planned for ${text(ledger.asOfDate)}`, consumed),
+            `planned: no session or rest day planned for ${text(ledger.asOfDate)}`, schedule),
         '',
         ...yesterdaySection(ledger, consumed),
-        ...upcomingSection(ledger, consumed),
+        ...upcomingSection(ledger, schedule),
     ];
-    return { lines, consumedIds: consumed, baselinedCollections, baselinedFields, renderedDeltas };
+    return { lines, consumedIds: consumed, consumedPlannedIds: schedule.planned, baselinedCollections, baselinedFields, renderedDeltas };
 }

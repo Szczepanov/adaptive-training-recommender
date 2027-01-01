@@ -107,6 +107,24 @@ describe('LedgerExportService structured work (Phase 2b)', () => {
             expect(providerOnly.linkedResponseIds).toMatchObject({ value: null, state: 'not_applicable' });
         });
 
+        it('withholds only the occurrence whose stored sets are partly invalid', async () => {
+            strengthDay();
+            reads.performed.mockResolvedValue(['exec-1', 'exec-2'].map(executionId => ({ performedOccurrenceId: `pto-${executionId}`,
+                status: 'active', localDate: '2026-11-19', modality: 'Strength', sourceRefs: [{ kind: 'structured_execution', executionId }] })));
+            const execution = (executionId: string) => ({ executionId, sessionSource: source, prescriptionHash: 'rx-1', date: '2026-11-19', state: 'completed' });
+            reads.executions.mockResolvedValue({ invalidRecords: 1, executions: [
+                { execution: execution('exec-1'), entries: [entry(false)] },
+                { execution: execution('exec-2'), entries: [entry(false)], invalidEntries: 1 },
+            ] });
+            reads.definition.mockResolvedValue(available(definition));
+            const { items } = (await new LedgerExportService().build('owner', request)).facts.performedTraining;
+            const fields = (id: string) => items.find(row => row.id === id)!.fields;
+            expect(fields('pto-exec-1').workSets.value).toBe(1);
+            expect(fields('pto-exec-1').exerciseSets.value).not.toBeNull();
+            expect(fields('pto-exec-2').workSets).toMatchObject({ value: null, state: 'unavailable' });
+            expect(fields('pto-exec-2').exerciseSets).toMatchObject({ value: null, state: 'unavailable' });
+        });
+
         it('gives no planned denominator across several structured runs, but sums their performed sets', async () => {
             strengthDay([{ kind: 'structured_execution', executionId: 'exec-1' }, { kind: 'structured_execution', executionId: 'exec-2' }]);
             reads.executions.mockResolvedValue({ invalidRecords: 0, executions: [

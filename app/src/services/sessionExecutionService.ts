@@ -1012,6 +1012,7 @@ export class SessionExecutionService {
                 executions.push({
                     execution: parsed.data,
                     entries: entryRead.entries,
+                    ...(entryRead.invalidRecords > 0 ? { invalidEntries: entryRead.invalidRecords } : {}),
                 });
             } else if (parsed.status === 'INVALID' || parsed.status === 'AVAILABLE') {
                 invalidRecords += 1;

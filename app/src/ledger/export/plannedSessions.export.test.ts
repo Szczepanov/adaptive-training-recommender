@@ -16,7 +16,7 @@ describe('coachingHistory.plannedSessions', () => {
     it('exports session and rest rows with state-bearing fields', () => {
         const planned = buildLedgerExport(input()).coachingHistory.plannedSessions;
         expect(planned.state).toBe('measured');
-        expect(planned.items.map(row => row.id)).toEqual(['plan-1@2:s4', 'plan-1@2:rest:2026-11-21', 'plan-1@2:s3']);
+        expect(planned.items.map(row => row.id)).toEqual(['plan-1@2:s4', 'plan-1@2/rest/2026-11-21', 'plan-1@2:s3']);
         const [today, rest] = planned.items;
         expect(today.fields.prescription.value).toEqual(['Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s']);
         expect(today.fields.changedByAthlete).toMatchObject({ value: false, state: 'measured' });
@@ -30,7 +30,7 @@ describe('coachingHistory.plannedSessions', () => {
         const out = compact('planning');
         expect(count(out, 'Openers')).toBe(1);
         expect(count(out, 'Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s')).toBe(2);
-        expect(out).toContain('2026-11-21 rest day (authored) plan-1@2:rest:2026-11-21');
+        expect(out).toContain('2026-11-21 rest day (authored) plan-1@2/rest/2026-11-21');
         expect(out.indexOf('rest day (authored)')).toBeLessThan(out.indexOf('Tempo intervals'));
         expect(count(out, 'plan-1@2:s3')).toBe(1);
     });
@@ -92,6 +92,24 @@ describe('coachingHistory.plannedSessions', () => {
         const placements = fullRecords().placements!.map(row => ({ ...row, assignments: row.assignments.map(item => (
             item.sessionId === 's4' ? { ...item, date: '2026-11-17' } : item)) }));
         expect(unmeasured({ plannedSessions: past, placements })).toContain('#### plan-1@2:s4 (2026-11-17)');
+    });
+
+    it('prints a planned row once when its stored placement lies in the past', () => {
+        const placements = fullRecords().placements!.map(row => ({ ...row, assignments: row.assignments.map(item => (
+            item.sessionId === 's3' ? { ...item, date: '2026-11-19' } : item)) }));
+        const ledger = buildLedgerExport({ ...input('morning', { plannedSessions: moved(), placements }),
+            sources: { external_plan_schedule: { state: 'unavailable', readAt: null } } });
+        const out = renderLedgerExportCompact(ledger);
+        expect(out).toContain('#### plan-1@2:s3 (2026-11-19)');
+        expect(out).not.toContain('### plannedSessions');
+        expect(count(out, 'plan-1@2:s3')).toBe(2);
+    });
+
+    it('keeps rest days apart from a session whose id looks like one', () => {
+        const rows = plannedRows().map(row => (row.kind === 'session' && row.sessionId === 's3'
+            ? { ...row, sessionId: 'rest:2026-11-21' } : row));
+        const ids = buildLedgerExport(input('planning', { plannedSessions: rows })).coachingHistory.plannedSessions.items.map(row => row.id);
+        expect(new Set(ids).size).toBe(ids.length);
     });
 
     it('names an unreadable placement history on the planned block', () => {
