@@ -89,7 +89,7 @@ Output starts with `# Ledger update — <asOfDate> (<purpose>)`, then:
    subjective variability), and the exported `<field>_delta28d` leaves (`baselineLines.ts`
    `baselinedRecordLines`, `RECOVERY_BASELINE_TRIPLETS`, `CHECKIN_BASELINE_TRIPLETS`; a missing
    baseline prints its state; a delta that is not measured prints `delta: <state>`; the renderer
-   never subtracts), today's evaluated flags, and today's placements in full. `## Derived`
+   never subtracts), today's evaluated flags, and today's planned sessions or rest day in full. `## Derived`
    (`derivedLines.ts` `derivedMetricLines`) suppresses redundant `biometric_baselines` /
    `subjective_baselines` triplets and deltas already printed inline under Today (`shown in Today
    above`), while keeping `recordedDays` and any missingness visible.
@@ -97,15 +97,17 @@ Output starts with `# Ledger update — <asOfDate> (<purpose>)`, then:
    with the validated `workSets`/`plannedSets`/`warmupSets` (an absent count prints its state, never 0),
    session RPE from the responses named in `linkedResponseIds`, the executed definition, and the
    planned session title joined through `plannedToPerformed`. When `workSets` is present, a
-   `detail: copy the session report from History` line points readers to the separate
+   `detail:` line points readers to the exported `exerciseSets` under Facts (rest times) or, when
+   they are not exported, to the separate
    `completed_workout_v1` session report (`training-occurrence/completedWorkoutJsonExport.ts`
    `exportCompletedWorkoutToJson` and `training-occurrence/completedWorkoutMarkdown.ts`
    `formatCompletedWorkoutMarkdown`, copied from History **Copy for AI** or Home **Copy session for
    AI**). When `facts.performedTraining` has no rows for `D - 1`, it prints `performed: none
    recorded for <date> (<state>)` and falls back to summarizing any `facts.activities` rows observed
    on `D - 1` (`activitySummaryLine`), while full activity and segment details remain in `## Facts`.
-3. `## Upcoming (<from>…<to>)`: placements after the as-of date in date order, each with title,
-   priority, status, summary, step notes and fallback. The section is omitted when the purpose
+3. `## Upcoming (<from>…<to>)`: planned sessions and rest days after the as-of date in date order
+   (see [Planned schedule and strength detail](#planned-schedule-and-strength-detail)), then any
+   other placement with its title, priority, status, summary, step notes and fallback. The section is omitted when the purpose
    has no forward window (diagnostic).
 4. `## Sources` (non-measured only), `## Flags`, `## Facts`, `## Derived`, `## User context`
    and `## Coaching history`. Records already shown under Today, Yesterday or Upcoming are
@@ -247,6 +249,56 @@ export, and the old purpose-only keys are no longer read and are removed on load
 context** checkbox ignores the stored checkpoint for that view.
 Copy and Download Markdown are disabled while the brief on screen is not the one the current chat and
 toggle describe, so a copy can never carry the wrong variant.
+
+## Planned schedule and strength detail
+
+These are additive inside `ledger-export-v1`; `placements`, their outcomes and the other existing
+fields keep their meaning.
+
+**`coachingHistory.plannedSessions`** (source key `external_plan_schedule`). Stored placement
+overlays record only departures, so the service (`services/ledgerPlannedSchedule.ts`
+`readPlannedSchedule`) resolves `asOfDate` through `asOfDate + PLACEMENT_FORWARD_DAYS` with
+`activeExternalPlanService.getGovernedPlanDays` (invalid headers fail, an invalid overlay
+degrades), using that range's fixed activities. Each date comes from the plan that governs it.
+One row per placed session of any status (id `<planId>@<revision>:<sessionId>`) and one per
+authored rest day (`<planId>@<revision>:rest:<date>`, session-only fields `not_applicable`).
+`changedByAthlete` is true only when a stored assignment exists for the session and is not
+`superseded` (an import writes those), and `invalid` when the overlay is unreadable. `prescription` is one plain-text line per exercise step, dosed by
+the session report's formatter (`completedWorkoutMarkdown.ts` `plannedDoseText`).
+
+The collection is `measured` with no rows when no plan covers the range. An unreadable plan gives
+no rows and `unavailable` or `invalid`. An unreadable overlay keeps the rows and reports
+`invalid`; a failed fixed-activity read keeps them and degrades the state. The resolver knows only
+current placements, so an export whose `exportedAt` falls after `asOfDate` (Warsaw) is not
+resolved: `unavailable`, reason `as_of_date_in_past`.
+
+**`facts.performedTraining[].exerciseSets`** is the session report's exercise blocks as plain
+lines (`plainExerciseLines`): heading with the planned dose, warm-up and work sets, swaps, added
+and not-performed exercises. A work set without RIR or RPE says `effort not recorded`. Rest events
+are not read, so nothing is said about rest. When this device's diary save queue holds failed
+writes or cannot be read, the block says the set log may be incomplete and exercises without sets
+read `Unknown`, as in the session report. `performed as` appears only when the performed exercise
+differs from the authored one. Headings also carry laterality, legacy `kind`/`target` effort,
+checkoff rounds and the step a relative load refers to. Content that cannot be formatted gives
+`null` with state `invalid` for that occurrence only (likewise a planned session's
+`prescription`); unreadable rest, effort, tempo or load values are labelled `not readable`. Unreadable executions or definitions give `null` with
+the same states as the set counts. `morning` exports are `not_applicable`; `planning` keeps the
+newest 12 occurrences with at most 40 lines each and `diagnostic` 30 with 80
+(`PURPOSE_BOUNDS`), by date then id. Cut lines are counted in a final `… N more lines omitted`
+line; older occurrences are `not_applicable` and the compact view prints their count.
+
+**`facts.strengthMaxes`** (source `preferences`) has one record per stored 1RM: `exerciseId`,
+`valueKg`, `origin` (`manual`, `derived`, `coach`, `garmin`) and `recordedAt`. The strength profile
+wins over the legacy top-level value. Values are not recomputed, windowed or counted as undated.
+`morning` exports are `not_applicable`.
+
+In the compact view, Today and Upcoming list the planned rows in date order, with the placement's
+history line on the same block, and names an unavailable or invalid history as missing. A
+placement row a measured schedule does not contain is printed under `placements outside the
+schedule (the plan in force on that date does not include them)`. When the schedule is not
+measured, a stored placement whose date differs from the planned row is printed too. "No session or rest day planned" is claimed only for a measured
+schedule; otherwise the state and reason are printed. `morning` omits prescription lines after
+`asOfDate`.
 
 ## Five layers
 

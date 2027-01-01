@@ -48,7 +48,36 @@ export interface OccurrenceInput {
     structuredExecutionIds?: readonly string[];
     /** Validated per-occurrence set counts; absent = not summarised (exported `unavailable`). */
     setCounts?: { planned: SetCountInput; work: SetCountInput; warmup: SetCountInput };
+    /** Session-report lines of the performed exercises; absent = not summarised. */
+    exerciseSets?: ExerciseSetsInput;
 }
+
+export type ExerciseSetsInput = { value: readonly string[] } | { value: null; state: LedgerState };
+
+/** One governed row of the imported plan schedule (`ledgerPlannedSchedule.ts`). */
+export type PlannedSessionInput =
+    | { kind: 'rest'; planId: string; revision: number; date: string }
+    | {
+        kind: 'session';
+        planId: string;
+        revision: number;
+        sessionId: string;
+        date: string;
+        status: 'planned' | 'completed' | 'moved' | 'dropped' | 'superseded';
+        /** A stored placement assignment exists; absent when the overlay is unreadable. */
+        changedByAthlete?: boolean;
+        title: string;
+        priority?: string;
+        modality?: string;
+        intensity?: string;
+        durationMin?: number;
+        durationMax?: number;
+        summary?: string;
+        /** Plain text, one line per exercise step. */
+        /** Null when the stored content could not be formatted. */
+        prescription: readonly string[] | null;
+        fallback?: string;
+    };
 
 /** A count, or why it is absent. A missing denominator is never 0. */
 export type SetCountInput = { value: number } | { value: null; state: LedgerState };
@@ -240,6 +269,7 @@ export const SOURCE_KEYS = [
     'constraints',
     'external_plan_revisions',
     'external_plan_placements',
+    'external_plan_schedule',
     'planned_to_performed',
 ] as const;
 export type SourceKey = typeof SOURCE_KEYS[number];
@@ -268,6 +298,8 @@ export interface LedgerExportRecords {
     constraints?: readonly UserConstraint[];
     planRevisions?: readonly PlanRevisionInput[];
     placements?: readonly PlacementInput[];
+    /** Governed sessions and rest days from the as-of date through the purpose's forward bound. */
+    plannedSessions?: readonly PlannedSessionInput[];
     placementHistory?: readonly PlacementEvent[];
     /** Revisions whose history exceeded the bounded scan; only their statusHistory is unavailable. */
     placementHistoryUnavailable?: readonly { planId: string; revision: number }[];

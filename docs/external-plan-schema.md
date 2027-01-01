@@ -609,6 +609,24 @@ this document does not duplicate it verbatim to avoid the two drifting. Paste-in
 dispatches on the pasted document's own `schema` literal, so existing v1 JSON — including
 anything saved from the v1 prompt block above — keeps importing unchanged.
 
+### Import-time field checks
+
+`externalPlanImportChecks.ts` inspects the raw pasted JSON, for both authored and
+`scaling.reducedDefinition` steps and their alternatives. It applies to new imports only;
+stored revisions and `validateSessionDefinition` are unchanged.
+
+- **Blocking** (`percentLoadErrors`, part of `validateExternalPlanImport`, so the preview and
+  `externalPlanService` `import` both enforce it): a `percent_one_rm`, `percent_max` or
+  `relative_step` load without a positive numeric `percent`.
+- **Blocking** (`effortErrors`, same path): a step `effort` that is not an object, or an `rpe`
+  (1–10) or `rir` (0–10) that is not a finite number or an ordered `{min, max}` within those
+  bounds. The legacy `kind`/`target` fields are not checked.
+- **Blocking** (`timingErrors`, same path): a step `rest` that is not a finite number of seconds
+  of at least 0 or a `{min, max}` of such numbers with `min <= max`, or a `tempo` that is not a
+  string.
+- **Non-blocking** (`unknownFieldWarnings`, shown in the import preview): unrecognised keys on
+  steps, alternatives, `load`, `effort` and `dose`. `metres` is an accepted alias of `meters`.
+
 ---
 
 ## Resolved questions

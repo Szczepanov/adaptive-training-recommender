@@ -178,6 +178,12 @@ function fieldLines(name: string, value: LedgerValue<unknown>, group?: string): 
             ...segments.map(segment => formatSegmentLine(segment, { omitType: uniformType !== null, omitConf: uniformConf !== null })),
         ];
     }
+    if (name === 'exerciseSets' && Array.isArray(value.value)) {
+        // Detail lines are indented in the export; every line is a list item so none can open a block.
+        return [`exerciseSets${fieldProvenance(value, group)}:`, ...value.value.map(line => (
+            typeof line === 'string' && line.startsWith('  ') ? `  - ${text(line.trim())}` : `- ${text(line)}`
+        ))];
+    }
     return [fieldLine(name, value, group)];
 }
 

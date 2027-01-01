@@ -32,23 +32,25 @@ totalSteps: 0 steps (D-1)
 stressAvg: 25 score
 missing: weightKg, bodyFatPct (missing)
 flags: illness_anomaly unknown (unavailable; definition v1); illness_risk_symptom unknown (unavailable; definition v1); injury_constraint_touches_session unknown (unavailable; definition v1); recovery_beyond_baseline unknown (unavailable; definition v1)
-placements (external_plan_placements; adaptive):
-2026-11-20 Openers [support] (planned) plan-1@2:s4
+planned sessions (external_plan_schedule; adaptive):
+2026-11-20 Openers [key] (planned) plan-1@2:s4
+strength · intensity moderate · 30–60 min
 summary: Short activation ride
-missing: stepNotes, fallback (not_recorded); statusHistory (not_yet_supported)
+- Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s
+missing: fallback (not_recorded)
 
 ## Yesterday (2026-11-19)
 Cycling · 60 min · 4/5 work sets (+1 warm-up) · sRPE 6 (source athlete) · executedDefinition: unavailable · planned: Endurance ride (plan-1@2:s1 → occ-1)
 detail: copy the session report from History
 
 ## Upcoming (2026-11-21…2026-12-04)
-placements (external_plan_placements; adaptive):
+planned sessions (external_plan_schedule; adaptive):
+2026-11-21 rest day (authored) plan-1@2:rest:2026-11-21
 2026-11-22 Tempo intervals [key] (planned) plan-1@2:s3
-summary: 3x10 min at tempo
-note: Stay seated
-note: Cadence 90
-fallback: Easy 45 min spin
-missing: statusHistory (not_yet_supported)
+strength · intensity moderate · 30–60 min
+summary: Short activation ride
+- Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s
+missing: fallback (not_recorded)
 
 ## Sources
 flag_evaluations: unavailable
@@ -88,7 +90,7 @@ plannedSets: 5 sets
 workSets: 4 sets
 warmupSets: 1 sets
 linkedResponseIds: resp-1
-missing: executedDefinitions (unavailable); structuredEntries (not_yet_supported)
+missing: executedDefinitions, exerciseSets (unavailable); structuredEntries (not_yet_supported)
 
 ### sessionResponses (session_responses; athlete)
 #### resp-1 (2026-11-19)
@@ -162,6 +164,9 @@ sport: cycling
 completed: true
 placing: 4
 missing: fieldSize, elapsedSeconds, distanceM, summary (not_recorded)
+
+### strengthMaxes (preferences; preferences)
+Back Squat: 140 kg (entered by athlete, 2026-11-04)
 
 ## Derived
 biometric_baselines: shown in Today above; missing: sleepScore7dAvg, sleepScore28dAvg, sleepScore28dStdev, restingHr7dAvg, restingHr28dAvg, restingHr28dStdev, hrv7dAvg, hrv28dAvg, hrv28dStdev, respiration7dAvg, respiration28dAvg, respiration28dMad, sleepScore_delta28d, restingHr_delta28d, hrvOvernightAvg_delta28d, respirationAvg_delta28d (missing)
@@ -282,3 +287,5 @@ executionState: completed
 correctedLater: false
 
 plannedToPerformed: 1 shown above
+
+plannedSessions: 3 shown above

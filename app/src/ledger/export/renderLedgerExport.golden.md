@@ -29,6 +29,7 @@ window: 2026-11-07 to 2026-11-20 (14 days)
 - constraints; state: measured; readAt: Not recorded; newestObservedOn: Not recorded
 - external_plan_revisions; state: measured; readAt: Not recorded; newestObservedOn: Not recorded
 - external_plan_placements; state: measured; readAt: Not recorded; newestObservedOn: Not recorded
+- external_plan_schedule; state: measured; readAt: Not recorded; newestObservedOn: Not recorded
 - planned_to_performed; state: measured; readAt: Not recorded; newestObservedOn: Not recorded
 
 ## 1. Facts
@@ -144,6 +145,7 @@ observedOn: 2026-11-19
 | workSets | 4 | sets | adaptive | measured | 2026-11-19 |
 | warmupSets | 1 | sets | adaptive | measured | 2026-11-19 |
 | linkedResponseIds | &#91;"resp-1"&#93; | Not specified | adaptive | measured | 2026-11-19 |
+| exerciseSets | Not recorded | Not specified | adaptive | unavailable | 2026-11-19 |
 
 ### sessionResponses
 
@@ -281,6 +283,21 @@ observedOn: 2026-11-15
 | elapsedSeconds | Not recorded | s | manual | not_recorded | 2026-11-15 |
 | distanceM | Not recorded | m | manual | not_recorded | 2026-11-15 |
 | summary | Not recorded | Not specified | manual | not_recorded | 2026-11-15 |
+
+### strengthMaxes
+
+state: measured; source: preferences; droppedUndated: 0
+
+#### back_squat
+
+observedOn: Not recorded
+
+| Field | Value | Unit | Source | State | Observed on |
+| --- | --- | --- | --- | --- | --- |
+| exerciseId | back_squat | Not specified | preferences | measured | Not recorded |
+| valueKg | 140 | kg | preferences | measured | Not recorded |
+| origin | manual | Not specified | preferences | measured | Not recorded |
+| recordedAt | 2026-11-04T10:00:00Z | Not specified | preferences | measured | Not recorded |
 
 ## 2. Derived
 
@@ -1501,3 +1518,76 @@ observedOn: 2026-11-19
 | sessionId | s1 | Not specified | adaptive | measured | 2026-11-19 |
 | date | 2026-11-19 | Not specified | adaptive | measured | 2026-11-19 |
 | performedOccurrenceRef | occ-1 | Not specified | adaptive | measured | 2026-11-19 |
+
+### plannedSessions
+
+state: measured; source: external_plan_schedule; droppedUndated: 0
+
+#### plan-1@2:s4
+
+observedOn: 2026-11-20
+
+| Field | Value | Unit | Source | State | Observed on |
+| --- | --- | --- | --- | --- | --- |
+| kind | session | Not specified | adaptive | measured | 2026-11-20 |
+| planId | plan-1 | Not specified | adaptive | measured | 2026-11-20 |
+| revision | 2 | Not specified | adaptive | measured | 2026-11-20 |
+| sessionId | s4 | Not specified | adaptive | measured | 2026-11-20 |
+| date | 2026-11-20 | Not specified | adaptive | measured | 2026-11-20 |
+| status | planned | Not specified | adaptive | measured | 2026-11-20 |
+| changedByAthlete | false | Not specified | adaptive | measured | 2026-11-20 |
+| title | Openers | Not specified | adaptive | measured | 2026-11-20 |
+| priority | key | Not specified | adaptive | measured | 2026-11-20 |
+| modality | strength | Not specified | adaptive | measured | 2026-11-20 |
+| intensity | moderate | Not specified | adaptive | measured | 2026-11-20 |
+| durationMin | 30 | min | adaptive | measured | 2026-11-20 |
+| durationMax | 60 | min | adaptive | measured | 2026-11-20 |
+| summary | Short activation ride | Not specified | adaptive | measured | 2026-11-20 |
+| prescription | &#91;"Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s"&#93; | Not specified | adaptive | measured | 2026-11-20 |
+| fallback | Not recorded | Not specified | adaptive | not_recorded | 2026-11-20 |
+
+#### plan-1@2:rest:2026-11-21
+
+observedOn: 2026-11-21
+
+| Field | Value | Unit | Source | State | Observed on |
+| --- | --- | --- | --- | --- | --- |
+| kind | rest | Not specified | adaptive | measured | 2026-11-21 |
+| planId | plan-1 | Not specified | adaptive | measured | 2026-11-21 |
+| revision | 2 | Not specified | adaptive | measured | 2026-11-21 |
+| sessionId | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| date | 2026-11-21 | Not specified | adaptive | measured | 2026-11-21 |
+| status | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| changedByAthlete | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| title | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| priority | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| modality | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| intensity | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| durationMin | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| durationMax | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| summary | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| prescription | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+| fallback | Not recorded | Not specified | adaptive | not_applicable | 2026-11-21 |
+
+#### plan-1@2:s3
+
+observedOn: 2026-11-22
+
+| Field | Value | Unit | Source | State | Observed on |
+| --- | --- | --- | --- | --- | --- |
+| kind | session | Not specified | adaptive | measured | 2026-11-22 |
+| planId | plan-1 | Not specified | adaptive | measured | 2026-11-22 |
+| revision | 2 | Not specified | adaptive | measured | 2026-11-22 |
+| sessionId | s3 | Not specified | adaptive | measured | 2026-11-22 |
+| date | 2026-11-22 | Not specified | adaptive | measured | 2026-11-22 |
+| status | planned | Not specified | adaptive | measured | 2026-11-22 |
+| changedByAthlete | false | Not specified | adaptive | measured | 2026-11-22 |
+| title | Tempo intervals | Not specified | adaptive | measured | 2026-11-22 |
+| priority | key | Not specified | adaptive | measured | 2026-11-22 |
+| modality | strength | Not specified | adaptive | measured | 2026-11-22 |
+| intensity | moderate | Not specified | adaptive | measured | 2026-11-22 |
+| durationMin | 30 | min | adaptive | measured | 2026-11-22 |
+| durationMax | 60 | min | adaptive | measured | 2026-11-22 |
+| summary | Short activation ride | Not specified | adaptive | measured | 2026-11-22 |
+| prescription | &#91;"Back Squat: 4×5 @ 117.5 kg, RPE 7, rest 180 s"&#93; | Not specified | adaptive | measured | 2026-11-22 |
+| fallback | Not recorded | Not specified | adaptive | not_recorded | 2026-11-22 |

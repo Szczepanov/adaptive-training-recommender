@@ -24,7 +24,9 @@ vi.mock('./trainingSettingsService', () => ({ trainingSettingsService: { peekTra
 vi.mock('../nutrition/nutritionService', () => ({ nutritionService: { getNutritionDaysState: reads.nutrition = vi.fn() } }));
 vi.mock('../sessions/sessionDefinitionResolver', () => ({ resolveSessionDefinition: reads.definition }));
 vi.mock('../training-occurrence/repository', () => ({ performedTrainingOccurrenceRepository: { queryActiveInDateWindow: reads.performed } }));
-vi.mock('./externalPlanService', () => ({ externalPlanService: {
+vi.mock('./externalPlanService', async () => ({
+    computeContentHash: (await import('../engine/externalPlanHash')).computeContentHash,
+    externalPlanService: {
     listPlanIds: reads.plans, getHeaderState: reads.header, getActivationState: reads.activations,
     getRevisionState: reads.revision, getPlacementState: reads.placement, getPlacementHistoryState: reads.history,
 } }));
@@ -54,14 +56,14 @@ describe('LedgerExportService structured work (Phase 2b)', () => {
                     alternatives: [{ id: 'alt', title: 'Press', exerciseRef: { kind: 'catalog', exerciseId: 'p' }, dose: { kind: 'repetition', sets: 9, reps: 5 } }] },
             ] },
         ] };
-        const entry = (isWarmup: boolean, extra: Record<string, unknown> = {}) => ({ stepId: 'squat',
+        const entry = (isWarmup: boolean, extra: Record<string, unknown> = {}) => ({ stepId: 'squat', id: 'e-1', completedAt: '2026-11-19T10:00:00Z',
             exerciseRef: { kind: 'catalog', exerciseId: 'squat' }, payload: { kind: 'repetition', setIndex: 0, reps: 5, isWarmup }, ...extra });
         function strengthDay(refs: Record<string, unknown>[] = [{ kind: 'structured_execution', executionId: 'exec-1' },
             { kind: 'provider_activity', provider: 'garmin', activityId: 'a-1' }]) {
             reads.performed.mockResolvedValue([{ performedOccurrenceId: 'pto-1', status: 'active', localDate: '2026-11-19', modality: 'Strength', sourceRefs: refs }]);
             reads.executions.mockResolvedValue({ invalidRecords: 0, executions: [{
                 execution: { executionId: 'exec-1', sessionSource: source, prescriptionHash: 'rx-1', date: '2026-11-19' },
-                entries: [entry(true), entry(false), entry(false), entry(false, { deletedAt: '2026-11-19T10:00:00Z' }), { payload: { kind: 'choice' } }],
+                entries: [entry(true), entry(false), entry(false), entry(false, { deletedAt: '2026-11-19T10:00:00Z' }), { id: 'c-1', completedAt: '2026-11-19T10:00:00Z', payload: { kind: 'choice', choiceId: 'x', optionId: 'y' } }],
             }] });
         }
         const fieldsOf = async () => (await new LedgerExportService().build('owner', request)).facts.performedTraining.items[0].fields;

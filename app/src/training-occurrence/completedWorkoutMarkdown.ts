@@ -9,19 +9,24 @@
  * Pure: the caller supplies the hydrated view, `exportedAt` and any responses.
  */
 import type { ExerciseRef, RangeOrNumber, SessionLoad } from '../sessions/models';
+import { exerciseRefKey } from '../sessions/stepDisplay';
 import type { ResponseWindow } from '../responses/models';
 import { text } from '../ledger/export/markdownText';
 import { collectIdentityValues, redactText } from '../ledger/export/stripIdentity';
 import type { CompletedWorkoutView } from './completedWorkoutView';
-import type { StepChoiceDetail } from './structuredSetDetail';
+import type { PrescriptionContext } from './prescriptionContext';
+import type { PrescribedStepTarget, StepChoiceDetail, StructuredStepDetail } from './structuredSetDetail';
 import {
     exportCompletedWorkoutToJson,
+    exportExercise,
+    exportPrescription,
     type CompletedWorkoutExport,
     type CompletedWorkoutResponsesInput,
     type ExportedExercise,
     type ExportedPerformedSet,
     type ExportedPrescription,
     type ExportedSessionResponse,
+    type StructuredEntriesRead,
 } from './completedWorkoutJsonExport';
 
 const NOT_RECORDED = 'not recorded';
@@ -41,14 +46,27 @@ function range(value: RangeOrNumber): string {
     return typeof value === 'number' ? String(value) : `${value.min}–${value.max}`;
 }
 
-function loadText(load: SessionLoad, safe: SafeText): string {
+// Stored revisions may hold values the definition validator never checked (rest, effort, tempo).
+function isRange(value: unknown): value is RangeOrNumber {
+    if (Number.isFinite(value)) return true;
+    const bounds = value as { min?: unknown; max?: unknown } | null;
+    return typeof bounds === 'object' && bounds !== null && Number.isFinite(bounds.min) && Number.isFinite(bounds.max);
+}
+
+function labelled(value: unknown, print: (readable: RangeOrNumber) => string, label: string): string {
+    return isRange(value) ? print(value) : `${label} not readable`;
+}
+
+function loadText(load: SessionLoad, safe: SafeText, priorStep?: string): string {
+    const percentage = load.kind === 'percent_max' || load.kind === 'percent_one_rm' || load.kind === 'relative_step';
+    if (percentage && !Number.isFinite(load.percent)) return 'load not readable';
     switch (load.kind) {
         case 'mass': return `${range(load.kg)} kg`;
         case 'bodyweight': return 'bodyweight';
         case 'band': return `${safe(load.bandColor)} band`;
         case 'percent_max': return `${load.percent}% max`;
         case 'percent_one_rm': return `${load.percent}% 1RM`;
-        case 'relative_step': return `${load.percent}% of a prior step`;
+        case 'relative_step': return `${load.percent}% of ${priorStep ? safe(priorStep) : 'a prior step'}`;
         case 'descriptive': return safe(load.display ?? load.description ?? 'descriptive load');
         case 'unloaded': return 'unloaded';
     }
@@ -59,16 +77,21 @@ function exerciseRefLabel(ref: ExerciseRef, safe: SafeText): string {
 }
 
 /** `3×4–6 @ 120 kg, RPE 8, rest 180 s, tempo 3-1-1-0`; only parts present are printed. */
-function prescriptionText(p: ExportedPrescription, safe: SafeText): string {
-    const dose = p.reps !== undefined ? `${p.sets}×${range(p.reps)}`
+function prescriptionText(p: ExportedPrescription, safe: SafeText, context: PrescriptionContext = {}): string {
+    const sets = p.reps !== undefined ? `${p.sets}×${range(p.reps)}`
         : p.seconds !== undefined ? `${p.sets}×${range(p.seconds)} s`
             : p.meters !== undefined ? `${p.sets}×${range(p.meters)} m`
                 : `${p.sets} sets`;
-    const parts = [p.load ? `${dose} @ ${loadText(p.load, safe)}` : dose];
-    if (p.targetRir !== undefined) parts.push(`RIR ${range(p.targetRir)}`);
-    if (p.targetRpe !== undefined) parts.push(`RPE ${range(p.targetRpe)}`);
-    if (p.restSeconds !== undefined) parts.push(`rest ${range(p.restSeconds)} s`);
-    if (p.tempo) parts.push(`tempo ${safe(p.tempo)}`);
+    const dose = [context.dose ?? sets, context.laterality].filter(Boolean).join(' ');
+    const parts = [p.load ? `${dose} @ ${loadText(p.load, safe, context.priorStep)}` : dose];
+    const authored = p.targetRir !== undefined || p.targetRpe !== undefined;
+    const rir = authored ? p.targetRir : context.rir;
+    const rpe = authored ? p.targetRpe : context.rpe;
+    if (rir !== undefined) parts.push(labelled(rir, value => `RIR ${range(value)}`, 'RIR'));
+    if (rpe !== undefined) parts.push(labelled(rpe, value => `RPE ${range(value)}`, 'RPE'));
+    if (context.effortUnreadable) parts.push('effort not readable');
+    if (p.restSeconds !== undefined) parts.push(labelled(p.restSeconds, value => `rest ${range(value)} s`, 'rest'));
+    if (p.tempo) parts.push(typeof p.tempo === 'string' ? `tempo ${safe(p.tempo)}` : 'tempo not readable');
     return parts.join(', ');
 }
 
@@ -131,15 +154,21 @@ function governingChoiceText(set: ExportedPerformedSet, choices: ChoiceIndex, lo
     return governing.effective ? '' : ` · under earlier choice: ${choiceLabel(governing, safe)}`;
 }
 
-function workSetLine(set: ExportedPerformedSet, choices: ChoiceIndex, logComplete: boolean, safe: SafeText): string {
+const EFFORT_KINDS: ReadonlySet<ExportedPerformedSet['kind']> = new Set(['repetition', 'duration', 'distance', 'sprint', 'jump_attempt']);
+
+function workSetLine(
+    set: ExportedPerformedSet, choices: ChoiceIndex, logComplete: boolean, safe: SafeText, markMissingEffort = false,
+): string {
     // A trailing rest that ran until the session ended is not a rest the athlete took.
     const rest = set.rest && set.rest.endReason !== 'session_ended' ? ` · rest ${set.rest.actualSeconds} s` : '';
     const swap = set.performedExercise ? ` · performed as ${exerciseRefLabel(set.performedExercise, safe)}` : '';
-    return `${set.setNumber}: ${sidePrefix(set)}${setBody(set)}${effortText(set)}${rest}${swap}${governingChoiceText(set, choices, logComplete, safe)}`;
+    const unrecorded = markMissingEffort && EFFORT_KINDS.has(set.kind)
+        && set.effort?.rir === undefined && set.effort?.rpe === undefined ? ', effort not recorded' : '';
+    return `${set.setNumber}: ${sidePrefix(set)}${setBody(set)}${effortText(set)}${unrecorded}${rest}${swap}${governingChoiceText(set, choices, logComplete, safe)}`;
 }
 
-function exerciseHeading(exercise: ExportedExercise, safe: SafeText): string {
-    const planned = prescriptionText(exercise.prescribed, safe);
+function exerciseHeading(exercise: ExportedExercise, safe: SafeText, context?: PrescriptionContext): string {
+    const planned = prescriptionText(exercise.prescribed, safe, context);
     if (exercise.choiceOnly) return `## Choice: ${safe(exercise.name)}`;
     if (exercise.unplanned) return `## Added: ${safe(exercise.name)} (unplanned)`;
     if (exercise.performedStatus !== 'performed') {
@@ -184,27 +213,32 @@ function structuredLogLine(view: CompletedWorkoutView, report: CompletedWorkoutE
     }
 }
 
-function exerciseLines(exercise: ExportedExercise, choices: ChoiceIndex, logComplete: boolean, safe: SafeText): string[] {
-    const lines = [exerciseHeading(exercise, safe)];
+function exerciseLines(
+    exercise: ExportedExercise, choices: ChoiceIndex, logComplete: boolean, safe: SafeText, markMissingEffort = false,
+    context?: PrescriptionContext,
+): string[] {
+    const lines = [exerciseHeading(exercise, safe, context)];
     if (exercise.choiceOnly) return [...lines, ...choiceLines(exercise.choices, safe)];
     const swappedWithSets = Boolean(exercise.plannedName) && !exercise.unplanned && exercise.performedStatus === 'performed';
-    if (swappedWithSets) lines.push(`planned: ${prescriptionText(exercise.prescribed, safe)}`);
+    if (swappedWithSets) lines.push(`planned: ${prescriptionText(exercise.prescribed, safe, context)}`);
     if (exercise.prescribed.notes) lines.push(`notes: ${safe(exercise.prescribed.notes)}`);
     lines.push(...choiceLines(exercise.choices, safe));
     const warmups = exercise.performed.sets.filter(set => set.isWarmup);
     if (warmups.length > 0) {
         lines.push(`warm-up: ${warmups.map(set => `${sidePrefix(set)}${setBody(set)}${governingChoiceText(set, choices, logComplete, safe)}`).join(', ')}`);
     }
-    for (const set of exercise.performed.sets.filter(item => !item.isWarmup)) lines.push(workSetLine(set, choices, logComplete, safe));
+    for (const set of exercise.performed.sets.filter(item => !item.isWarmup)) {
+        lines.push(workSetLine(set, choices, logComplete, safe, markMissingEffort));
+    }
     return lines;
 }
 
-function choiceIndexOf(report: CompletedWorkoutExport): ChoiceIndex {
+function choiceIndexOf(report: Pick<CompletedWorkoutExport, 'exercises' | 'sessionChoices'>): ChoiceIndex {
     const all = [...report.exercises.flatMap(exercise => exercise.choices ?? []), ...(report.sessionChoices ?? [])];
     return new Map(all.map(choice => [choice.choiceEntryId, choice]));
 }
 
-function setLogLine(report: CompletedWorkoutExport): string | undefined {
+function setLogLine(report: Pick<CompletedWorkoutExport, 'structuredEntries'>): string | undefined {
     const read = report.structuredEntries;
     if (read?.status === 'partial') return `set log: partially unreadable (${read.invalidRecords} unreadable records)`;
     if (read?.status === 'unknown' && read.reason === 'diary_writes_failed') {
@@ -290,6 +324,50 @@ function missingLine(report: CompletedWorkoutExport, safe: SafeText): string | u
     if (!report.duration) missing.push('duration');
     if (report.performedRest && report.performedRest !== 'recorded') missing.push(`performed rest (${safe(report.performedRest)})`);
     return missing.length > 0 ? `missing: ${missing.join(', ')}` : undefined;
+}
+
+/** Unescaped, trimmed text: the structured export stores plain lines and escapes at render. */
+const plain: SafeText = raw => raw.trim();
+
+/** `4×5 @ 117.5 kg, RPE 7, rest 180 s`, from the same code as the session report. */
+export function plannedDoseText(target: PrescribedStepTarget, context?: PrescriptionContext): string {
+    return prescriptionText(exportPrescription(target), plain, context);
+}
+
+/** The export only: a set logged on the authored exercise is not "performed as" something else. */
+function withoutAuthoredRefs(exercise: ExportedExercise): ExportedExercise {
+    const authored = exercise.exercise ? exerciseRefKey(exercise.exercise) : undefined;
+    const sets = exercise.performed.sets.map(set => {
+        const { performedExercise, ...rest } = set;
+        return performedExercise && exerciseRefKey(performedExercise) === authored ? rest : set;
+    });
+    return { ...exercise, performed: { ...exercise.performed, sets } };
+}
+
+export interface PlainExerciseOptions {
+    entries?: StructuredEntriesRead;
+    contexts?: ReadonlyMap<string, PrescriptionContext>;
+}
+
+/**
+ * The session report's exercise blocks as plain lines: headings without the Markdown marker,
+ * detail lines indented, a work set without RIR/RPE saying so, and the report's set-log warning
+ * when the log is incomplete. Rest events are not an input, so nothing is said about rest.
+ */
+export function plainExerciseLines(
+    steps: readonly StructuredStepDetail[], sessionChoices: readonly StepChoiceDetail[],
+    { entries = { status: 'complete' }, contexts }: PlainExerciseOptions = {},
+): string[] {
+    const exercises = steps.map(step => withoutAuthoredRefs(exportExercise(step, entries)));
+    const choices = choiceIndexOf({ exercises, sessionChoices: [...sessionChoices] });
+    const setLog = setLogLine({ structuredEntries: entries });
+    const session = sessionChoices.length > 0
+        ? ['Session choices', ...choiceLines(sessionChoices, plain).map(line => `  ${line}`)] : [];
+    const complete = entries.status === 'complete';
+    return [...(setLog ? [setLog] : []), ...session, ...exercises.flatMap(exercise => {
+        const [heading, ...detail] = exerciseLines(exercise, choices, complete, plain, true, contexts?.get(exercise.stepId));
+        return [heading.replace(/^## /, ''), ...detail.map(line => `  ${line}`)];
+    })];
 }
 
 /** Renders a completed workout as a Markdown session report for an external AI coach. */

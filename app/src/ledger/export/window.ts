@@ -11,6 +11,10 @@ export interface PurposeBounds {
     segmentCap: number;
     /** When true, segment detail is kept only for D-1 sessions (the morning handoff). */
     segmentDetailOnlyDMinus1: boolean;
+    /** Performed occurrences (newest first) that keep exercise-set lines. */
+    detailOccurrenceCap: number;
+    /** Exercise-set lines per occurrence, the final omission line included. */
+    detailLineCap: number;
 }
 
 /**
@@ -21,9 +25,9 @@ export interface PurposeBounds {
  * diagnostic = caller-selected window (default 14 days).
  */
 export const PURPOSE_BOUNDS: Readonly<Record<LedgerPurpose, PurposeBounds>> = {
-    morning: { days: 2, activityCap: 6, segmentCap: 20, segmentDetailOnlyDMinus1: true },
-    planning: { days: 14, activityCap: 12, segmentCap: 20, segmentDetailOnlyDMinus1: false },
-    diagnostic: { days: 14, activityCap: 30, segmentCap: 100, segmentDetailOnlyDMinus1: false },
+    morning: { days: 2, activityCap: 6, segmentCap: 20, segmentDetailOnlyDMinus1: true, detailOccurrenceCap: 0, detailLineCap: 0 },
+    planning: { days: 14, activityCap: 12, segmentCap: 20, segmentDetailOnlyDMinus1: false, detailOccurrenceCap: 12, detailLineCap: 40 },
+    diagnostic: { days: 14, activityCap: 30, segmentCap: 100, segmentDetailOnlyDMinus1: false, detailOccurrenceCap: 30, detailLineCap: 80 },
 };
 
 /** Days past `asOfDate` for which planned placements are exported (upcoming sessions). */

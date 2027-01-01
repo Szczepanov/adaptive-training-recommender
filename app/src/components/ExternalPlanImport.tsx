@@ -18,6 +18,8 @@ import {
 } from '../sessions/externalPlanV2';
 import { EXTERNAL_PLAN_SCHEMA_V6 } from '../sessions/externalPlanV6';
 import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
+import { unknownFieldWarnings } from '../sessions/externalPlanImportChecks';
+import { ImportFieldWarnings, ImportValidationErrors } from './ExternalPlanImportNotices';
 import { SessionDefinitionPreview } from './session/SessionDefinitionPreview';
 import './ExternalPlanImport.css';
 
@@ -30,7 +32,7 @@ interface ExternalPlanImportProps {
 type Phase =
     | { kind: 'editing' }
     | { kind: 'invalid'; issues: { field: string; message: string }[] }
-    | { kind: 'previewing'; plan: ExternalTrainingPlan; previous: ExternalPlanHeader | null }
+    | { kind: 'previewing'; plan: ExternalTrainingPlan; previous: ExternalPlanHeader | null; fieldWarnings: string[] }
     | { kind: 'saving' }
     | { kind: 'saved'; plan: ExternalTrainingPlan; untagged: AnyExternalPlanSession[]; intentBlockResults: IntentBlockActivationResult[] }
     | { kind: 'failed'; message: string };
@@ -129,6 +131,7 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
             kind: 'previewing',
             plan: result.data,
             previous: existing.status === 'AVAILABLE' ? existing.data : null,
+            fieldWarnings: unknownFieldWarnings(parsed.value),
         });
     }, [text, userId]);
 
@@ -245,17 +248,7 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
                     )}
                 </div>
 
-                {phase.kind === 'invalid' && (
-                    <section className="external-import-errors" aria-label="Validation errors">
-                        <h4>This plan was not stored</h4>
-                        <p>Every problem is listed, not just the first, so one round of fixes is enough.</p>
-                        <ul>
-                            {phase.issues.map((issue, index) => (
-                                <li key={`${issue.field}-${index}`}><code>{issue.field}</code> — {issue.message}</li>
-                            ))}
-                        </ul>
-                    </section>
-                )}
+                {phase.kind === 'invalid' && <ImportValidationErrors issues={phase.issues} />}
 
                 {phase.kind === 'failed' && (
                     <p className="external-import-failed">{phase.message}</p>
@@ -266,6 +259,7 @@ export function ExternalPlanImport({ userId, onImported, preferences }: External
                         plan={phase.plan}
                         previous={phase.previous}
                         previousPlan={previousPlan}
+                        fieldWarnings={phase.fieldWarnings}
                         diff={diff}
                         previousRevisionReady={previousRevision.ready}
                         effectiveFrom={effectiveFrom}
@@ -398,6 +392,8 @@ export interface PlanPreviewProps {
     previous: ExternalPlanHeader | null;
     /** The stored revision being replaced, for naming the sessions a replacement declares. */
     previousPlan?: ExternalTrainingPlan | null;
+    /** Import-time notices about fields that will be ignored; never blocks. */
+    fieldWarnings?: string[];
     diff: PlanDiffRow[] | null;
     previousRevisionReady?: boolean;
     effectiveFrom?: string;
@@ -416,7 +412,7 @@ export function PlanPreview({
     plan, previous, previousPlan = null, diff, previousRevisionReady = true, onConfirm, onCancel,
     today = getLocalDateString(), effectiveFrom = today, onEffectiveFromChange = () => {},
     preflight = { status: 'ready', findings: [] }, preflightAcknowledged = false,
-    onPreflightAcknowledgementChange = () => {},
+    onPreflightAcknowledgementChange = () => {}, fieldWarnings = [],
 }: PlanPreviewProps) {
     const notNewer = previous !== null && plan.revision <= previous.revision;
 
@@ -495,6 +491,8 @@ export function PlanPreview({
                     </>
                 )}
             </section>
+
+            <ImportFieldWarnings warnings={fieldWarnings} />
 
             {notNewer && (
                 <p className="external-import-blocked">

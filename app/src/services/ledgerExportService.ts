@@ -33,6 +33,7 @@ import { externalPlanService } from './externalPlanService';
 import { computeContentHash } from '../engine/externalPlanHash';
 import { PLACEMENT_HISTORY_TRUNCATED_OPERATION } from '../ledger/placementHistory';
 import { pinnedResolver, projectStructuredWork } from './ledgerStructuredWork';
+import { readPlannedSchedule } from './ledgerPlannedSchedule';
 import { choiceOverridesForExecution, hasLiveChoice } from './ledgerChoiceOverrides';
 
 interface Read<T> { data: T; state: LedgerState; reason?: string }
@@ -102,6 +103,7 @@ export class LedgerExportService {
                 return result;
             }, []),
             read('fixed_activities', 'fixedActivities', async () => fromState(await fixedActivityService.getActivitiesInRangeState(userId, window.startDate, upcomingEnd), []), []),
+            read('external_plan_schedule', 'plannedSessions', () => readPlannedSchedule(userId, request.asOfDate, request.purpose, exportedAt), []),
             read('plan_blocks', 'planBlocks', async () => fromState(await planBlockService.getBlocksInRangeState(userId, window.startDate, upcomingEnd), []), []),
             read('anthropometry_entries', 'anthropometry', async () => measured(await anthropometryService.getEntriesInRange(userId, window.startDate, window.endDate)), []),
             read('constraints', 'constraints', async () => measured(await constraintService.listConstraints(userId)), []),
@@ -145,12 +147,19 @@ export class LedgerExportService {
         const executionsReadable = executions.status === 'fulfilled' && executions.value.invalidRecords === 0;
         const resolvePinned = pinnedResolver(userId);
         records.performedOccurrences = performed.status === 'fulfilled' ? await Promise.all(performed.value.map(async occurrence => ({
-            ...occurrence, ...await projectStructuredWork(userId, occurrence.sourceRefs, executionMap, executionsReadable, resolvePinned),
+            ...occurrence, ...await projectStructuredWork(userId, occurrence.sourceRefs, executionMap, executionsReadable, resolvePinned,
+                request.purpose !== 'morning'),
         }))) : [];
         // Phase 3B: in-session swaps and omissions, resolved against each run's pinned definition.
         if (executions.status === 'fulfilled') {
-            records.choiceOverrides = (await Promise.all(executionRows.filter(hasLiveChoice).map(async row =>
-                choiceOverridesForExecution(row, await resolvePinned(row))))).flat();
+            records.choiceOverrides = (await Promise.all(executionRows.filter(hasLiveChoice).map(async row => {
+                const pinned = await resolvePinned(row);
+                try {
+                    return choiceOverridesForExecution(row, pinned);
+                } catch {
+                    return choiceOverridesForExecution(row, { state: 'invalid' });
+                }
+            }))).flat();
         }
         sources.performed_training_occurrences = { state: performed.status === 'rejected' || executions.status === 'rejected' ? 'unavailable'
             : executions.value.invalidRecords > 0 ? 'invalid' : 'measured', readAt: exportedAt };
