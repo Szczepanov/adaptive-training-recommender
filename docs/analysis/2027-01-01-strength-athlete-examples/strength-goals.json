@@ -1,0 +1,74 @@
+[
+  {
+    "userId": "synthetic-athlete",
+    "title": "Squat 180 kg",
+    "description": "Baseline 140 kg tested.",
+    "domain": "strength",
+    "priority": 1,
+    "status": "active",
+    "targetDate": "2027-12-31",
+    "performanceTarget": {
+      "kind": "performance_metric",
+      "metricId": "strength_1rm_kg",
+      "subjectRef": {
+        "kind": "exercise",
+        "exerciseId": "back_squat"
+      },
+      "targetValue": 180
+    }
+  },
+  {
+    "userId": "synthetic-athlete",
+    "title": "Deadlift 240 kg",
+    "description": "Baseline 200 kg tested.",
+    "domain": "strength",
+    "priority": 1,
+    "status": "active",
+    "targetDate": "2027-12-31",
+    "performanceTarget": {
+      "kind": "performance_metric",
+      "metricId": "strength_1rm_kg",
+      "subjectRef": {
+        "kind": "exercise",
+        "exerciseId": "conventional_deadlift"
+      },
+      "targetValue": 240
+    }
+  },
+  {
+    "userId": "synthetic-athlete",
+    "title": "Milestone: squat 155 kg",
+    "description": "Mid-year checkpoint toward 180 kg.",
+    "domain": "strength",
+    "priority": 2,
+    "status": "active",
+    "targetDate": "2027-06-30",
+    "performanceTarget": {
+      "kind": "performance_metric",
+      "metricId": "strength_1rm_kg",
+      "subjectRef": {
+        "kind": "exercise",
+        "exerciseId": "back_squat"
+      },
+      "targetValue": 155
+    }
+  },
+  {
+    "userId": "synthetic-athlete",
+    "title": "Milestone: deadlift 215 kg",
+    "description": "Mid-year checkpoint toward 240 kg.",
+    "domain": "strength",
+    "priority": 2,
+    "status": "active",
+    "targetDate": "2027-06-30",
+    "performanceTarget": {
+      "kind": "performance_metric",
+      "metricId": "strength_1rm_kg",
+      "subjectRef": {
+        "kind": "exercise",
+        "exerciseId": "conventional_deadlift"
+      },
+      "targetValue": 215
+    }
+  }
+]

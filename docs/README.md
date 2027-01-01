@@ -125,6 +125,7 @@ Architectural choices, system invariants, and technical trade-offs are documente
 ### 🔍 Reviews & Analysis
 Point-in-time assessments of the system as built, including gaps between documented decisions and implemented behaviour:
 
+* [**2027-01-01 Strength athlete coaching readiness audit**](./analysis/2027-01-01-strength-athlete-coaching-readiness-audit.md) — Can a second, strength-focused athlete be managed with an external AI and a human coach: acceptance workflow, gaps, roadmap and synthetic example plans.
 * [**2026-11-15 HA7 visible early-warning release decision**](./analysis/2026-11-15-ha7-visible-early-warning-release-decision.md) — Audit of why `visible-v1` previously failed closed, six runtime correctness fixes, incremental signal beyond readiness flags, and the redesigned two-tier release gate.
 * [**2026-11-15 Physiological anomaly literature & calibration evidence**](./analysis/2026-11-15-physiological-anomaly-literature-and-calibration-evidence.md) — Quantitative literature synthesis, IOC consensus boundaries, and three-tier evidentiary classification for implemented anomaly rules.
 
