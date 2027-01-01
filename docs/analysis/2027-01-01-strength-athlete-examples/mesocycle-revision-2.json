@@ -1,0 +1,1173 @@
+{
+  "schema": "adaptive-training-recommender/external-plan@6",
+  "planId": "synthetic-2027-m1",
+  "revision": 2,
+  "title": "M1 accumulation (synthetic)",
+  "startDate": "2027-01-04",
+  "weekCount": 4,
+  "restDays": [],
+  "notes": "Roadmap 2027: Q1 volume base; Q2 strength; Q3 intensification; Q4 peak. M1 = accumulation, week 4 deload. Revision 2: week 2 squat reduced after a hard week 1.",
+  "sessions": [
+    {
+      "id": "w1-squat",
+      "title": "Squat strength",
+      "priority": "key",
+      "placement": {
+        "week": 1,
+        "preferredDay": "monday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w1-squat-def",
+        "revision": 1,
+        "title": "Squat strength",
+        "summary": "Squat strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 60
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 120
+                },
+                "effort": {
+                  "rpe": 7.5
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 105
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w1-deadlift",
+      "title": "Deadlift strength",
+      "priority": "key",
+      "placement": {
+        "week": 1,
+        "preferredDay": "thursday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w1-deadlift-def",
+        "revision": 1,
+        "title": "Deadlift strength",
+        "summary": "Deadlift strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 85
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 170
+                },
+                "effort": {
+                  "rpe": 7.5
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 150
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w2-squat-r2",
+      "title": "Squat strength (reduced)",
+      "priority": "key",
+      "placement": {
+        "week": 2,
+        "preferredDay": "tuesday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w2-squat-r2-def",
+        "revision": 1,
+        "title": "Squat strength (reduced)",
+        "summary": "Squat strength (reduced): top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 60
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 117.5
+                },
+                "effort": {
+                  "rpe": 7
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 100
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "replacesSessionId": "w2-squat"
+    },
+    {
+      "id": "w2-deadlift",
+      "title": "Deadlift strength",
+      "priority": "key",
+      "placement": {
+        "week": 2,
+        "preferredDay": "thursday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w2-deadlift-def",
+        "revision": 1,
+        "title": "Deadlift strength",
+        "summary": "Deadlift strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 87.5
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 172.5
+                },
+                "effort": {
+                  "rpe": 7.5
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 152.5
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w3-squat",
+      "title": "Squat strength",
+      "priority": "key",
+      "placement": {
+        "week": 3,
+        "preferredDay": "monday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w3-squat-def",
+        "revision": 1,
+        "title": "Squat strength",
+        "summary": "Squat strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 62.5
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 125
+                },
+                "effort": {
+                  "rpe": 7.5
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 110
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w3-deadlift",
+      "title": "Deadlift strength",
+      "priority": "key",
+      "placement": {
+        "week": 3,
+        "preferredDay": "thursday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w3-deadlift-def",
+        "revision": 1,
+        "title": "Deadlift strength",
+        "summary": "Deadlift strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 87.5
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 175
+                },
+                "effort": {
+                  "rpe": 7.5
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 155
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w4-squat",
+      "title": "Squat strength",
+      "priority": "key",
+      "placement": {
+        "week": 4,
+        "preferredDay": "monday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w4-squat-def",
+        "revision": 1,
+        "title": "Squat strength",
+        "summary": "Squat strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 47.5
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 95
+                },
+                "effort": {
+                  "rpe": 6
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "back_squat"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 80
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "w4-deadlift",
+      "title": "Deadlift strength",
+      "priority": "key",
+      "placement": {
+        "week": 4,
+        "preferredDay": "thursday",
+        "flexibility": "preferred",
+        "ifMissed": "reschedule_within_week"
+      },
+      "gating": {
+        "modality": "strength",
+        "intensity": "hard",
+        "durationMin": 60,
+        "durationMax": 80,
+        "environment": "indoor",
+        "equipment": [
+          "free_weights"
+        ]
+      },
+      "definition": {
+        "schemaVersion": 1,
+        "id": "w4-deadlift-def",
+        "revision": 1,
+        "title": "Deadlift strength",
+        "summary": "Deadlift strength: top set then back-offs. Synthetic example.",
+        "intent": "training",
+        "modalities": [
+          "strength"
+        ],
+        "dominantModality": "strength",
+        "duration": {
+          "min": 60,
+          "max": 80
+        },
+        "blocks": [
+          {
+            "id": "warmup",
+            "title": "Ramp-up",
+            "role": "warmup",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "ramp",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 5
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 72.5
+                }
+              }
+            ]
+          },
+          {
+            "id": "main",
+            "title": "Main lift",
+            "role": "main",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "top",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 1,
+                  "reps": 3
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 145
+                },
+                "effort": {
+                  "rpe": 6
+                },
+                "rest": {
+                  "min": 180,
+                  "max": 300
+                },
+                "notes": "Next week +2.5 kg only if this set was at or below the target RPE.",
+                "stopConditions": [
+                  "Stop if pain rises above 3/10 or changes technique."
+                ]
+              },
+              {
+                "kind": "exercise",
+                "id": "backoff",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "conventional_deadlift"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 4,
+                  "reps": 4
+                },
+                "load": {
+                  "kind": "mass",
+                  "kg": 125
+                },
+                "rest": {
+                  "min": 150,
+                  "max": 210
+                }
+              }
+            ]
+          },
+          {
+            "id": "acc",
+            "title": "Accessories",
+            "role": "accessory",
+            "executionMode": "sequential",
+            "steps": [
+              {
+                "kind": "exercise",
+                "id": "row",
+                "exerciseRef": {
+                  "kind": "catalog",
+                  "exerciseId": "chest_supported_dumbbell_row"
+                },
+                "dose": {
+                  "kind": "repetition",
+                  "sets": 3,
+                  "reps": 10
+                },
+                "effort": {
+                  "rir": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
