@@ -140,6 +140,12 @@ describe('planShift: when it stops', () => {
         expect(shiftOn(syntheticPlan(abc), TUE, { nextEffectiveFrom: SAT })).toMatchObject({ kind: 'paused', reason: 'no_room' });
         expect(shiftOn(syntheticPlan(abc), TUE, { nextEffectiveFrom: SUN }).kind).toBe('shift');
     });
+    it('leaves sessions the later revision already governs out of the move', () => {
+        const plan = syntheticPlan([...abcd, { id: 'E', week: 3, day: 'monday' }]);
+        const result = shiftOn(plan, TUE, { nextEffectiveFrom: plus(MON, 14) });
+        expect(datesOf(result)).toEqual({ A: TUE, B: THU, C: SAT, D: plus(MON, 8) });
+        expect(shiftOn(plan, TUE, { nextEffectiveFrom: plus(MON, 8) })).toMatchObject({ kind: 'paused', reason: 'no_room' });
+    });
 });
 
 describe('planShift: daylight saving weeks', () => {

@@ -1,5 +1,5 @@
 /** Opens an athlete's current plan for editing and publishes the result as a new revision. */
-import type { ExternalPlacementAssignment } from '../engine/models';
+import type { ExternalPlacementAssignment, FixedActivity } from '../engine/models';
 import { getDb } from '../firebase';
 import { SessionStartedError } from '../planShift/errors';
 import { openSessionSlots } from '../planShift/planShiftService';
@@ -7,9 +7,10 @@ import { planShift } from '../planShift/planShift';
 import { MAX_PLAN_WEEKS, placementForRevision, rebasePlan } from '../planShift/rebasePlan';
 import { assertNotStarted } from '../planShift/sessionStartGuard';
 import { executionEvidence, readExecutions } from '../planShift/shiftEvidence';
-import { readShiftState, type ShiftState } from '../planShift/shiftState';
-import { activeExternalPlanService, type ActiveExternalPlan } from '../services/activeExternalPlanService';
+import { readShiftState, readUpcomingState, startOf, type ShiftState } from '../planShift/shiftState';
+import { activeExternalPlanService, planEndDate, type ActiveExternalPlan } from '../services/activeExternalPlanService';
 import { externalPlanService } from '../services/externalPlanService';
+import { fixedActivityService } from '../services/fixedActivityService';
 import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
 import type { ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
 import { addDaysToLocalDateString } from '../utils/localDate';
@@ -30,6 +31,8 @@ export interface EditablePlan {
     laidOut: readonly string[];
     /** Missed sessions still on a past date: move or remove them, or they are not shown again. */
     leftBehind: readonly string[];
+    /** Titles of sessions that had no free day in their week, so they are not in this draft. */
+    unplaced: readonly string[];
 }
 
 export type OpenPlanResult = { kind: 'ready'; draft: EditablePlan } | { kind: 'no_plan' } | { kind: 'incomplete' };
@@ -46,17 +49,26 @@ const tomorrow = (today: string): string => addDaysToLocalDateString(today, 1);
 
 function layOut(state: ShiftState, trainingDays: Parameters<typeof planShift>[0]['trainingDays'], startOn: string) {
     // The next revision may grow up to 26 weeks, so the current length is not the limit here.
-    return planShift({ ...state.input, plan: { ...state.input.plan, weekCount: MAX_PLAN_WEEKS }, trainingDays, startOn });
+    // The new revision also takes over every later date, so nothing else governs one.
+    return planShift({ ...state.input, plan: { ...state.input.plan, weekCount: MAX_PLAN_WEEKS }, nextEffectiveFrom: null, trainingDays, startOn });
 }
 
-export async function openPlanForEditing(athleteId: string, today: string, options: { layOutMissed?: boolean } = {}): Promise<OpenPlanResult> {
-    const [read, settings] = await Promise.all([
-        readShiftState(athleteId, today, { askAboutActivities: false }), coachingSettingsService.getState(athleteId)]);
-    if (read.kind !== 'ready') return read;
+/** True when both are revisions of one plan: only the newer of the two can be built on. */
+export const isSamePlan = (left: ShiftState | null, right: ShiftState | null): boolean =>
+    left !== null && right !== null && left.active.plan.planId === right.active.plan.planId;
+
+export async function openPlanForEditing(athleteId: string, today: string, options: { layOutMissed?: boolean; upcoming?: boolean } = {}): Promise<OpenPlanResult> {
+    const [current, upcoming, settings] = await Promise.all([
+        readShiftState(athleteId, today, { askAboutActivities: false }), readUpcomingState(athleteId, today),
+        coachingSettingsService.getState(athleteId)]);
+    if (current.kind === 'incomplete' || upcoming.kind === 'incomplete') return { kind: 'incomplete' };
+    const now = current.kind === 'ready' ? current.state : null;
+    const next = upcoming.kind === 'ready' ? upcoming.state : null;
+    const state = next && (options.upcoming || !now || isSamePlan(now, next)) ? next : now;
+    if (!state) return { kind: 'no_plan' };
     if (settings.status === 'UNAVAILABLE') return { kind: 'incomplete' };
-    const { state } = read;
     const { active } = state;
-    const effectiveFrom = state.startedToday ? tomorrow(today) : today;
+    const effectiveFrom = state === next ? startOf(active.header) : state.startedToday ? tomorrow(today) : today;
     const result = options.layOutMissed === false ? null : layOut(state, effectiveCoachingSettings(settings).trainingDays, effectiveFrom);
     const moved = new Map(result?.kind === 'shift' ? result.assignments.map(item => [item.sessionId, item]) : []);
     const shown = active.placed.map(item => {
@@ -75,7 +87,16 @@ export async function openPlanForEditing(athleteId: string, today: string, optio
         plan: rebasePlan(active.plan, shown), base: { active, placementUpdatedAt: active.placement?.updatedAt ?? null },
         openedOn: today, effectiveFrom, locked, completed,
         laidOut: missed.filter(isLaidOut), leftBehind: missed.filter(id => !isLaidOut(id) && !isDropped(id)),
+        unplaced: active.plan.sessions.filter(session => !active.placed.some(item => item.session.id === session.id)).map(session => session.title),
     } };
+}
+
+/** What will occupy the plan's days from today on, or null when that cannot be read. */
+async function readFixedActivities(athleteId: string, today: string, plan: ExternalTrainingPlanV6): Promise<FixedActivity[] | null> {
+    const end = planEndDate(plan);
+    if (end < today) return [];
+    const state = await fixedActivityService.getActivitiesInRangeState(athleteId, today, end);
+    return state.status === 'AVAILABLE' ? state.data : state.status === 'MISSING' ? [] : null;
 }
 
 /** A plan that does not exist yet. It never takes over a day on which something was started. */
@@ -84,7 +105,7 @@ export async function openNewPlan(athleteId: string, today: string, plan: Extern
     if (!started) throw new Error('Today’s training could not be read');
     const earliest = started.length > 0 ? tomorrow(today) : today;
     return { plan, base: null, openedOn: today, effectiveFrom: plan.startDate > earliest ? plan.startDate : earliest,
-        locked: new Set(), completed: new Set(), laidOut: [], leftBehind: [] };
+        locked: new Set(), completed: new Set(), laidOut: [], leftBehind: [], unplaced: [] };
 }
 
 type StartSlots = Awaited<ReturnType<typeof openSessionSlots>>;
@@ -122,8 +143,10 @@ export async function publishPlan(athleteId: string, today: string, draft: Edita
     if (!checked.isValid) return { kind: 'invalid', messages: checked.errors.map(error => `${error.field}: ${error.message}`) };
     // Opened before midnight: today's sessions and the effective date no longer hold.
     if (draft.openedOn !== today) return { kind: 'changed' };
-    const assignments: ExternalPlacementAssignment[] = placementForRevision(plan, draft.completed);
     try {
+        const fixed = await readFixedActivities(athleteId, today, plan);
+        if (!fixed) return { kind: 'failed', isDenied: false };
+        const assignments: ExternalPlacementAssignment[] = placementForRevision(plan, draft.completed, fixed);
         const now = effectiveFrom === today ? await readToday(athleteId, today) : { kind: 'free' as const, slots: [] };
         if (now.kind === 'unreadable') return { kind: 'failed', isDenied: false };
         if (now.kind === 'started') return await startTomorrow(athleteId, today, draft);

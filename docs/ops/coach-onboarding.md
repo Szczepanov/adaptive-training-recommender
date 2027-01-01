@@ -20,7 +20,7 @@ Use invented data only, and delete both accounts afterwards.
 ## Invite
 
 Send the link privately. It works once, for 7 days, and gives no access by itself: the athlete has to sign in and accept.
-Cancel a link that went to the wrong person under **My athletes**.
+Cancel a link that went to the wrong person under **My athletes**. Once used, a link shows nobody else who accepted it.
 
 ## Set up
 
@@ -38,6 +38,11 @@ Open the athlete and work through the tabs.
 With automatic shift on, missed sessions move when the **athlete opens the app**; there is no background job. The plan pauses after
 7 days of missed training, when a session would land on or after an event, or when the plan would finish more than 14 days late. The list then shows
 "Plan paused, needs you". Use **Restart from** on the Plan tab, or edit the plan.
+
+## When something cannot be read
+
+If the athlete's app says that the plan, settings or a goal cannot be read, ask the athlete to use the remove, reset or delete
+button shown there. A coach cannot do this for them.
 
 ## Remove
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { missedAnswerKey } from '../../planShift/shiftState';
+import { getLocalDateString } from '../../utils/localDate';
 import { OFFLINE_MESSAGE } from './PlanErrors';
 import { confirmDone, runRestart, type RestartQuestion, type RestartView } from './PlanRestartFlow';
 import { dayLabel } from './PlanModel';
@@ -33,13 +34,14 @@ export function PlanRestart({ athleteId, athleteName, coachUid, today, onSaved, 
 
     const restart = async (answers: ReadonlySet<string>) => {
         setBusy(true);
-        apply(await runRestart(athleteId, today, startOn < today ? today : startOn, coachUid, answers));
+        const now = getLocalDateString();
+        apply(await runRestart(athleteId, now, startOn < now ? now : startOn, coachUid, answers));
         setBusy(false);
     };
 
     const answerDone = async (question: RestartQuestion) => {
         setBusy(true);
-        const failed = await confirmDone(athleteId, today, question, coachUid);
+        const failed = await confirmDone(athleteId, getLocalDateString(), question, coachUid);
         if (failed) {
             apply(failed);
             setBusy(false);

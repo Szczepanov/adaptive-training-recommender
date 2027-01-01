@@ -22,7 +22,7 @@ const REVOKED = 'coach-revoked';
 const STRANGER = 'stranger-s';
 const CODE = 'a'.repeat(32);
 const OLD_CODE = 'b'.repeat(32);
-const ISO = '2027-01-04T08:00:00.000Z';
+const ISO = '2026-12-01T08:00:00.000Z';
 const HASH = 'c'.repeat(64);
 const root = `users/${ATHLETE}`;
 const grantPath = (coach: string) => `${root}/coach_grants/${coach}`;
@@ -62,7 +62,10 @@ function coachCommit(area: Area, changeId: string, stage: (batch: WriteBatch, db
 
 const goal = { userId: ATHLETE, title: 'Synthetic goal', status: 'active', createdAt: ISO, updatedAt: ISO };
 const preferences = { userId: ATHLETE, defaultWeekdayTimeMin: 45, defaultWeekendTimeMin: 60, createdAt: ISO, updatedAt: ISO };
-const trainingSettings = { userId: ATHLETE, schemaVersion: 3, equipment: { free_weights: false }, injuries: [], migration: { legacyReviewed: true }, createdAt: ISO, updatedAt: ISO };
+const equipment = { free_weights: false, cable_machine: true, treadmill: false, indoor_bike: true, pullup_bar: false };
+const guardrails = { avoid_high_impact: false, avoid_heavy_lower_body: false, avoid_overhead_pressing: false, avoid_heavy_spinal_loading: false };
+const defaults = { weekdayMaxMinutes: 60, weekendMaxMinutes: null, environment: 'either' };
+const trainingSettings = { userId: ATHLETE, schemaVersion: 3, equipment, guardrails, defaults, injuries: [], migration: { legacyReviewed: true }, createdAt: ISO, updatedAt: ISO };
 const settings = () => ({ userId: ATHLETE, autoShiftEnabled: true, trainingDays: ['monday', 'friday'], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
 const header = (revision: number) => ({
     userId: ATHLETE, planId: 'block', revision, title: 'Synthetic block', startDate: '2027-01-04', weekCount: 26,
@@ -186,7 +189,7 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
         { name: 'goal create', area: 'goals', stage: (b, db) => b.set(doc(db, `${root}/goals/g1`), goal) },
         { name: 'goal update', area: 'goals', seed: { [`${root}/goals/g1`]: goal }, stage: (b, db) => b.update(doc(db, `${root}/goals/g1`), { status: 'archived' }) },
         { name: 'training settings update', area: 'setup', seed: { [`${root}/trainingSettings/profile`]: trainingSettings },
-            stage: (b, db) => b.update(doc(db, `${root}/trainingSettings/profile`), { equipment: { free_weights: true }, updatedAt: ISO }) },
+            stage: (b, db) => b.update(doc(db, `${root}/trainingSettings/profile`), { equipment: { ...equipment, free_weights: true }, updatedAt: ISO }) },
         { name: 'preferences setup', area: 'setup', seed: { [`${root}/preferences/profile`]: preferences },
             stage: (b, db) => b.update(doc(db, `${root}/preferences/profile`), { defaultWeekdayTimeMin: 50 }) },
         { name: 'preferences maxes', area: 'maxes', seed: { [`${root}/preferences/profile`]: preferences },
@@ -331,6 +334,45 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             await assertFails(coachCommit('setup', 'c3', (b, db) => b.update(doc(db, `${root}/trainingSettings/profile`), { recoveryBootstrapDate: '2027-01-01' })));
         });
 
+        it('a coach cannot store training settings the app could not read', async () => {
+            await seed({ [`${root}/trainingSettings/profile`]: trainingSettings });
+            const save = (id: string, update: DocumentData) => coachCommit('setup', id, (b, db) => b.update(doc(db, `${root}/trainingSettings/profile`), update));
+            for (const [index, update] of [{ equipment: 'none' }, { equipment: {} }, { equipment: { ...equipment, treadmill: 'yes' } }, { guardrails: { avoid_high_impact: true } },
+                { defaults: { ...defaults, environment: 'moon' } }, { defaults: { environment: 'either' } }].entries()) {
+                await assertFails(save(`t-${index}`, update));
+            }
+            await assertSucceeds(save('ok', { equipment: { ...equipment, swim_access: true }, guardrails: { ...guardrails, avoid_high_impact: true }, defaults: { ...defaults, environment: 'indoor' } }));
+        });
+
+        it('a coach cannot publish a plan header without its content, far ahead in number, or dated in the future', async () => {
+            const publish = (id: string, revision: number, options: { importedAt?: string; without?: 'revision' | 'activation' } = {}) => coachCommit('plan', id, (b, db) => {
+                const importedAt = options.importedAt ?? ISO;
+                b.set(doc(db, planRoot), { ...header(revision), importedAt });
+                if (options.without !== 'revision') b.set(doc(db, revisionPath(revision)), { ...planRevision(1), revision });
+                if (!options.without) b.set(doc(db, `${planRoot}/activations/${revision}`), { ...activation(revision), activatedAt: importedAt });
+            });
+            await assertFails(publish('p1', 1, { without: 'revision' }));
+            await assertFails(publish('p2', 1, { without: 'activation' }));
+            await assertFails(publish('p3', 101));
+            for (const [index, importedAt] of ['9999-01-01T00:00:00.000Z', 'z', new Date(Date.now() + 3 * 86_400_000).toISOString()].entries()) {
+                await assertFails(publish(`p4-${index}`, 1, { importedAt }));
+            }
+            await assertSucceeds(publish('p5', 1, { importedAt: new Date().toISOString() }));
+            await assertFails(publish('p6', 102));
+            await assertSucceeds(publish('p7', 3));
+        });
+
+        it('a coach cannot move sessions without saying so, or pose as the automatic shift', async () => {
+            await seed({ [revisionPath(1)]: planRevision(1) });
+            const move = (id: string, metadata?: DocumentData) => coachCommit('schedule', id, (b, db) => {
+                b.set(doc(db, `${revisionPath(1)}/placement/current`), overlay(1));
+                if (metadata) b.set(doc(db, `${revisionPath(1)}/placement_meta/current`), meta(1, metadata));
+            });
+            await assertFails(move('m1'));
+            await assertFails(move('m2', { autoShift: { missedSince: '2027-01-04', shiftedOn: '2027-01-05', eventId: 'e1' } }));
+            await assertSucceeds(move('m3', {}));
+        });
+
         it('coach history must say coach; an athlete can never claim to be one', async () => {
             await seed({ [revisionPath(1)]: planRevision(1) });
             const path = `${revisionPath(1)}/placement_history/e1`;
@@ -452,6 +494,10 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             const own = await assertSucceeds(getDocs(query(collection(db, 'coach_invites'), where('coachUid', '==', COACH))));
             expect(own.size).toBe(2);
             await assertSucceeds(getDoc(doc(dbOf(STRANGER), `coach_invites/${CODE}`)));
+            await assertSucceeds(getDoc(doc(dbOf(STRANGER), `coach_invites/${'9'.repeat(32)}`)));
+            await seed({ [`coach_invites/${'8'.repeat(32)}`]: invite({ status: 'accepted', acceptedBy: ATHLETE, athleteName: 'Athlete Example' }) });
+            await assertFails(getDoc(doc(dbOf(STRANGER), `coach_invites/${'8'.repeat(32)}`)));
+            for (const uid of [COACH, ATHLETE]) await assertSucceeds(getDoc(doc(dbOf(uid), `coach_invites/${'8'.repeat(32)}`)));
             await assertFails(getDoc(doc(dbOf(null), `coach_invites/${CODE}`)));
             await assertFails(updateDoc(doc(dbOf(STRANGER), `coach_invites/${CODE}`), { status: 'cancelled' }));
             await assertFails(updateDoc(doc(db, `coach_invites/${CODE}`), { status: 'cancelled', coachName: 'New' }));
@@ -466,7 +512,7 @@ emulatorDescribe('Firestore rules — ADR-0055 coach access', () => {
             [planRoot]: header(1), [revisionPath(1)]: planRevision(1, 120, 26), [`${planRoot}/activations/1`]: activation(1),
             [`${revisionPath(1)}/placement/current`]: overlay(1, 120), [`${revisionPath(1)}/placement_meta/current`]: meta(1),
         });
-        const later = '2027-01-05T08:00:00.000Z';
+        const later = '2026-12-02T08:00:00.000Z';
         await assertSucceeds(coachCommit('plan', 'largest', (b, db) => {
             b.set(doc(db, `${revisionPath(1)}/placement/current`), {
                 ...overlay(1, 120, later), successors: { 'session-0': { revision: 2, sessionId: 'session-0' } },

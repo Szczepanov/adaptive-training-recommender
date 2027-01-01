@@ -27,11 +27,14 @@ const REFERENCE_BUILDERS = new Set(['doc', 'collection', 'collectionGroup']);
 /** The single write authority (D1). */
 const WRITE_AUTHORITY = 'services/sessionExecutionService.ts';
 
-/** Modules that name a diary collection but must only read it, with the collection they touch. */
-const READ_ONLY_REFERENCERS: Readonly<Record<string, string>> = {
+/** Modules that name a diary collection but must only read it, with the collections they touch. */
+const READ_ONLY_REFERENCERS: Readonly<Record<string, readonly string[]>> = {
     // Reads the deterministic execution lock inside its own transaction to refuse a manual
     // replacement once an execution exists; it never writes the lock.
-    'services/manualRecommendationReplacementService.ts': 'session_execution_locks',
+    'services/manualRecommendationReplacementService.ts': ['session_execution_locks'],
+    // ADR-0055: a placement save reads the start lock, and the execution it points at, inside
+    // its own transaction to refuse moving a started session; it never writes either.
+    'planShift/sessionStartGuard.ts': ['session_execution_locks', 'session_executions'],
 };
 
 const DIARY_WRITE_INTERNALS = ['services/sessionDiaryWrite.ts', 'services/sessionDiaryReceipts.ts'];
@@ -300,7 +303,7 @@ describe('canonical execution diary authority (#895 WP7)', () => {
         const outsideAuthority = references.filter(reference => reference.file !== WRITE_AUTHORITY);
 
         const unexpected = outsideAuthority
-            .filter(reference => READ_ONLY_REFERENCERS[reference.file] !== reference.collection)
+            .filter(reference => !READ_ONLY_REFERENCERS[reference.file]?.includes(reference.collection))
             .map(reference => `${reference.file}: ${reference.collection}`);
         expect(unexpected).toEqual([]);
 

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     effect: null as null | (() => unknown),
     activePlan: vi.fn(),
     savePlacement: vi.fn(),
+    removePlan: vi.fn(),
     critique: vi.fn(),
 }));
 
@@ -43,7 +44,7 @@ vi.mock('../services/activeExternalPlanService', async importOriginal => {
         externalRestContextForDate: vi.fn(() => null),
     };
 });
-vi.mock('../services/externalPlanService', () => ({ externalPlanService: { savePlacement: mocks.savePlacement } }));
+vi.mock('../services/externalPlanService', () => ({ externalPlanService: { savePlacement: mocks.savePlacement, removePlan: mocks.removePlan } }));
 vi.mock('../services/fixedActivityService', () => ({ fixedActivityService: {
     getActivitiesInRangeState: vi.fn(async () => ({ status: 'AVAILABLE', data: [], revision: null })) } }));
 vi.mock('../services/planBlockService', () => ({ planBlockService: {
@@ -81,6 +82,7 @@ import { PlanView } from './PlanView';
 import { PlacementChangedError } from '../planShift/errors';
 import { ExternalPlanWeek } from './ExternalPlanWeek';
 import { PlacementOverlayRecoveryCard } from './PlacementOverlayRecoveryCard';
+import { RecoveryAction } from './RecoveryAction';
 
 type Props = { children?: ReactNode; [key: string]: unknown };
 function walk(node: ReactNode): ReactElement<Props>[] {
@@ -180,9 +182,19 @@ describe('PlanView placement overlay recovery (#1172)', () => {
         expect(mocks.critique).toHaveBeenCalledTimes(1);
     });
 
+    it('offers to remove a plan that cannot be read, then reloads', async () => {
+        mocks.activePlan.mockResolvedValue({ status: 'INVALID', issues: [{ code: 'x', documentPath: 'users/athlete-a/external_plans/bad-plan/revisions/3' }] });
+        const action = find(await mount(), RecoveryAction)!;
+        const loads = mocks.activePlan.mock.calls.length;
+        await (action.props.onConfirm as () => Promise<void>)();
+        expect(mocks.removePlan).toHaveBeenCalledWith('athlete-a', 'bad-plan');
+        expect(mocks.activePlan.mock.calls.length).toBeGreaterThan(loads);
+    });
+
     it('still fails closed when the plan itself is invalid', async () => {
         mocks.activePlan.mockResolvedValue({ status: 'INVALID', issues: [] });
         const elements = await mount();
+        expect(find(elements, RecoveryAction)).toBeUndefined();
         expect(find(elements, PlacementOverlayRecoveryCard)).toBeUndefined();
         expect(find(elements, ExternalPlanWeek)).toBeUndefined();
         expect(elements.some(item => item.props.className === 'plan-unavailable-card')).toBe(true);

@@ -29,6 +29,7 @@ import {
   type GoalFeasibilityCapacityInput,
 } from '../derived/assessments/goalFeasibility';
 import type { AthletePerformanceProfile } from '../workouts/models';
+import { RecoveryAction } from './RecoveryAction';
 import { useOverlayDialog } from './useOverlayDialog';
 import { coachGoalActions, type CoachGoalsContext } from './coaching/CoachGoalActions';
 import { useCoachOnline } from './coaching/CoachOnline';
@@ -108,6 +109,7 @@ export function Goals({ userId, coach }: GoalsProps) {
   const [performanceObservationState, setPerformanceObservationState] =
     useState<'not_needed' | 'loading' | 'available' | 'unavailable'>('not_needed');
   const [loadFailed, setLoadFailed] = useState(false);
+  const [unreadableGoalIds, setUnreadableGoalIds] = useState<string[]>([]);
   const online = useCoachOnline();
   const coachUid = coach?.coachUid;
   const savingDisabled = !!coach && !online;
@@ -121,6 +123,8 @@ export function Goals({ userId, coach }: GoalsProps) {
       setLoading(true);
       const allGoals = await goalService.listGoals(userId);
       setGoals(allGoals);
+      // Only the owner can delete one.
+      if (!coachUid) setUnreadableGoalIds(await goalService.listUnreadableGoalIds(userId));
       setLoadFailed(false);
     } catch (err) {
       if (!coachUid) console.error('Error loading goals:', err);
@@ -392,6 +396,17 @@ export function Goals({ userId, coach }: GoalsProps) {
       {error && (
         <div className="error-message">
           {error}
+        </div>
+      )}
+      {unreadableGoalIds.length > 0 && (
+        <div className="error-message" role="alert">
+          <p>{unreadableGoalIds.length === 1 ? 'One goal cannot be read, so it is' : `${unreadableGoalIds.length} goals cannot be read, so they are`} not shown here.</p>
+          <RecoveryAction label={unreadableGoalIds.length === 1 ? 'Delete unreadable goal' : 'Delete unreadable goals'} confirmLabel="Delete"
+            question="This cannot be undone. Your other goals stay."
+            onConfirm={async () => {
+              await Promise.all(unreadableGoalIds.map(id => goalService.deleteGoal(userId, id)));
+              await loadGoals();
+            }} />
         </div>
       )}
       {savingDisabled && <p role="status">You are offline. Saving is disabled.</p>}

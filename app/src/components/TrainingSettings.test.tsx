@@ -1,13 +1,15 @@
 import { isValidElement, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TrainingSettings as TrainingSettingsModel } from '../engine/models';
-import { createDefaultTrainingSettings } from '../services/trainingSettingsService';
+import { createDefaultTrainingSettings, UnreadableSettingsError } from '../services/trainingSettingsService';
 
 const mocks = vi.hoisted(() => ({
   slots: [] as unknown[],
   cursor: 0,
   getTrainingSettings: vi.fn(),
   updateTrainingSettings: vi.fn(),
+  resetUnreadableSettings: vi.fn(),
+  effect: null as null | (() => void),
 }));
 
 vi.mock('react', async importOriginal => ({
@@ -19,7 +21,7 @@ vi.mock('react', async importOriginal => ({
       mocks.slots[index] = typeof value === 'function' ? (value as (prev: unknown) => unknown)(mocks.slots[index]) : value;
     }];
   },
-  useEffect: () => {},
+  useEffect: (effect: () => void) => { mocks.effect = effect; },
   useCallback: <T,>(fn: T) => fn,
   useMemo: <T,>(fn: () => T) => fn(),
 }));
@@ -31,6 +33,7 @@ vi.mock('../services/trainingSettingsService', async importOriginal => {
     trainingSettingsService: {
       getTrainingSettings: mocks.getTrainingSettings,
       updateTrainingSettings: mocks.updateTrainingSettings,
+      resetUnreadableSettings: mocks.resetUnreadableSettings,
     },
   };
 });
@@ -39,6 +42,7 @@ vi.mock('../services/flagCaptureRuntime', () => ({ notifyFlagInputsChanged: vi.f
 vi.mock('./ProgressionReviewPanel', () => ({ ProgressionReviewPanel: () => null }));
 vi.mock('./ProgressionBlockEditor', () => ({ ProgressionBlockEditor: () => null }));
 
+import { RecoveryAction } from './RecoveryAction';
 import { TrainingSettings } from './TrainingSettings';
 
 type AnyProps = {
@@ -63,6 +67,34 @@ function render(): ReactElement<AnyProps>[] {
   mocks.cursor = 0;
   return expand(<TrainingSettings userId="athlete-1" />);
 }
+
+describe('TrainingSettings that cannot be read', () => {
+  const shown = async (cause: Error) => {
+    mocks.slots = [];
+    mocks.getTrainingSettings.mockRejectedValueOnce(cause);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    TrainingSettings({ userId: 'athlete-1' });
+    mocks.effect!();
+    await vi.waitFor(() => expect(log).toHaveBeenCalled());
+    log.mockRestore();
+    mocks.cursor = 0;
+    const page = TrainingSettings({ userId: 'athlete-1' }) as ReactElement<AnyProps>;
+    return [page.props.children].flat().find(item => isValidElement(item) && item.type === RecoveryAction) as ReactElement<{ onConfirm: () => Promise<void> }> | undefined;
+  };
+
+  it('offers a reset, then loads the settings again', async () => {
+    mocks.getTrainingSettings.mockReset();
+    const action = await shown(new UnreadableSettingsError());
+    mocks.getTrainingSettings.mockResolvedValue(createDefaultTrainingSettings('athlete-1', '2026-10-01T00:00:00Z'));
+    await action!.props.onConfirm();
+    expect(mocks.resetUnreadableSettings).toHaveBeenCalledWith('athlete-1');
+    expect(mocks.getTrainingSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no reset when the server is only out of reach', async () => {
+    expect(await shown(new Error('offline'))).toBeUndefined();
+  });
+});
 
 describe('TrainingSettings injury id handling', () => {
   const base: TrainingSettingsModel = {

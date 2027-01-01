@@ -7,6 +7,7 @@ import {
     waitForPendingWrites,
     collection,
     getDocs,
+    getDocsFromServer,
     query,
     where,
     orderBy,
@@ -989,6 +990,22 @@ export class SessionExecutionService {
             else invalidRecords++;
         }
         return { executions, invalidRecords, truncated: snap.docs.length > maxRecords };
+    }
+
+    /**
+     * Every execution dated from `from` through `through`, or null when one cannot be read. From
+     * the server: a stale cache would make a finished session look missed (ADR-0055).
+     */
+    async getAllExecutionsFromServer(userId: string, from: string, through: string): Promise<SessionExecution[] | null> {
+        const snapshot = await getDocsFromServer(query(collection(this.db, 'users', userId, 'session_executions'),
+            where('date', '>=', from), where('date', '<=', through), orderBy('date', 'asc')));
+        const executions: SessionExecution[] = [];
+        for (const item of snapshot.docs) {
+            const parsed = parseSessionExecutionDocument(item.data(), item.ref.path);
+            if (parsed.status !== 'AVAILABLE' || parsed.data.executionId !== item.id) return null;
+            executions.push(parsed.data);
+        }
+        return executions;
     }
 
     async getExecutionsInRange(

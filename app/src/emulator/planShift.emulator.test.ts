@@ -107,6 +107,9 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
         return result;
     }
 
+    const syntheticFixedActivity = (date: string) => ({
+        title: 'Synthetic class', date, durationMin: 60, fixed: true, environment: 'indoor' as const, equipment: [], isCompleted: false });
+
     async function seedActivity(date: string, type = 'strength_training') {
         await environment.withSecurityRulesDisabled(async context => {
             await setDoc(doc(context.firestore() as unknown as Firestore, `users/${ATHLETE}/activities/activity-${date}`), {
@@ -382,6 +385,67 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             expect(await publishPlan(ATHLETE, MON, after.draft, coach.coach('plan'))).toMatchObject({ kind: 'published' });
             expect((await coach.active(MON)).plan.revision).toBe(1);
             expect((await coach.active(TUE)).plan.revision).toBe(2);
+        });
+
+        it('a version published for tomorrow can be corrected the same day', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            await athlete.start('a', MON);
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const publishTitled = async (title: string) => {
+                const opened = await openPlanForEditing(ATHLETE, MON);
+                if (opened.kind !== 'ready') throw new Error(opened.kind);
+                expect(opened.draft.effectiveFrom).toBe(TUE);
+                expect([...opened.draft.locked]).toEqual(['a']);
+                return { from: opened.draft.plan.title, result: await publishPlan(ATHLETE, MON, { ...opened.draft, plan: { ...opened.draft.plan, title } }, coach.coach('plan')) };
+            };
+            await publishTitled('With a typo');
+            expect(await publishTitled('Corrected')).toEqual({ from: 'With a typo', result: { kind: 'published', revision: 3 } });
+            expect((await coach.active(MON)).plan.revision).toBe(1);
+            expect((await coach.active(TUE)).plan).toMatchObject({ revision: 3, title: 'Corrected' });
+        });
+
+        it('a first plan that starts later can be opened and corrected before it starts', async () => {
+            await athleteWith(threeSessions());
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const early = plus(MON, -3);
+            const opened = await openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft).toMatchObject({ effectiveFrom: MON, laidOut: [], leftBehind: [], unplaced: [] });
+            expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            expect((await coach.active(MON)).plan.revision).toBe(2);
+        });
+
+        it('keeps a session on a day that also has a fixed activity', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1,
+                assignments: [{ sessionId: 'b', date: THU, status: 'moved', movedFrom: WED }] });
+            const { fixedActivityService } = await import('../services/fixedActivityService');
+            await fixedActivityService.createActivity(ATHLETE, syntheticFixedActivity(THU));
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, MON);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(await publishPlan(ATHLETE, MON, opened.draft, coach.coach('plan'))).toMatchObject({ kind: 'published' });
+            const fixed = await fixedActivityService.getActivitiesInRangeState(ATHLETE, MON, SAT);
+            if (fixed.status !== 'AVAILABLE') throw new Error(fixed.status);
+            const shown = await coach.activeExternalPlanService.getActivePlanState(ATHLETE, MON, fixed.data);
+            expect(shown.status === 'AVAILABLE' && shown.data.placed.find(item => item.session.id === 'b')?.date).toBe(THU);
+        });
+
+        it('a stale screen cannot start a session that a new version has replaced', async () => {
+            const athlete = await athleteWith(threeSessions());
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, MON);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            const moved = { ...opened.draft.plan, sessions: opened.draft.plan.sessions.map(session => session.id === 'a'
+                ? { ...session, placement: { ...session.placement, preferredDay: 'tuesday' as const } } : session) };
+            expect(await publishPlan(ATHLETE, MON, { ...opened.draft, plan: moved }, coach.coach('plan'))).toMatchObject({ kind: 'published' });
+            wiring.db = athlete.db;
+            await expect(athlete.start('a', MON)).rejects.toMatchObject({ name: 'SessionMovedError' });
+            await expect(athlete.start('a', TUE, { revision: 2 })).resolves.toBe(`exec-a-${TUE}`);
         });
 
         it('refuses a draft opened yesterday and one that no longer validates', async () => {

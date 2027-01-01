@@ -143,8 +143,10 @@ emulatorDescribe('coach services (real rules)', () => {
         signIn(ATHLETE);
         await acceptInvite(ATHLETE, used, 'Athlete A');
         await expect(acceptInvite(ATHLETE, own, 'Athlete A')).rejects.toMatchObject({ code: 'already_active' });
+        await expect(acceptInvite(ATHLETE, used, 'Athlete A')).rejects.toMatchObject({ code: 'used' });
         signIn('athlete-b');
-        await expect(acceptInvite('athlete-b', used, 'Athlete B')).rejects.toMatchObject({ code: 'used' });
+        // Who used it is not theirs to read.
+        await expect(acceptInvite('athlete-b', used, 'Athlete B')).rejects.toMatchObject({ code: 'denied' });
         await expect(acceptInvite('athlete-b', cancelled, 'Athlete B')).rejects.toMatchObject({ code: 'cancelled' });
         await expect(acceptInvite('athlete-b', expired, 'Athlete B')).rejects.toMatchObject({ code: 'expired' });
         await expect(acceptInvite('athlete-b', 'f'.repeat(32), 'Athlete B')).rejects.toMatchObject({ code: 'missing' });

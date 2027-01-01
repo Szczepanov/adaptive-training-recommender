@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { cancelInvite, inviteUrl } from '../../coaching/inviteService';
 import { buildRoster, type RosterAthleteRow } from '../../coaching/rosterService';
+import { releaseRetainedReads } from '../../services/firestoreReadRetention';
 import { SCREEN_LABELS } from '../../types/navigation';
 import { getLocalDateString } from '../../utils/localDate';
 import { AthleteWorkspace } from './AthleteWorkspace';
@@ -93,6 +94,8 @@ export function CoachHome({ userId, onDirtyChange }: { userId: string; onDirtyCh
     // Held in state only: an athlete id never goes into the URL or storage.
     const [athlete, setAthlete] = useState<{ id: string; name: string } | null>(null);
     const close = useCallback(() => setAthlete(null), []);
+    // The list reads every athlete's schedule too; none of it stays open after leaving.
+    useEffect(() => () => releaseRetainedReads(), []);
 
     if (!athlete) return <CoachRosterScreen userId={userId} onOpen={row => setAthlete({ id: row.athleteId, name: row.name })} />;
     return <AthleteWorkspace key={athlete.id} athleteId={athlete.id} athleteName={athlete.name} coachUid={userId} onClose={close} onDirtyChange={onDirtyChange} />;

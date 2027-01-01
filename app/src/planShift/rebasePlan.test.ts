@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExternalTrainingPlan } from '../engine/models';
+import type { ExternalTrainingPlan, FixedActivity } from '../engine/models';
 import { resolvePlacement } from '../engine/externalPlacement';
 import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
 import { validateReplacementsAgainstPrevious } from '../sessions/externalPlanReplacements';
@@ -35,6 +35,15 @@ describe('rebasePlan', () => {
         const next = rebasePlan(plan, resolve(plan, overlay));
         expect(datesOf(resolve(next))).toEqual({ a: MON });
         expect(placementForRevision(next, new Set(['a']))).toEqual([{ sessionId: 'a', date: MON, status: 'completed' }]);
+    });
+
+    it('pins a session placed by hand on a day with a fixed activity', () => {
+        const plan = executablePlan([executableSession('a', 1, 'monday')]);
+        const fixed = [{ date: plus(MON, 2), isCompleted: false }] as unknown as FixedActivity[];
+        const next = rebasePlan(plan, resolve(plan, overlayOf(plan, [{ sessionId: 'a', date: plus(MON, 2), status: 'moved' }])));
+        const assignments = placementForRevision(next, new Set(), fixed);
+        expect(assignments).toEqual([{ sessionId: 'a', date: plus(MON, 2), status: 'planned' }]);
+        expect(placementForRevision(next, new Set())).toEqual([]);
     });
 
     it('pins a session that shares its day with a fixed one', () => {

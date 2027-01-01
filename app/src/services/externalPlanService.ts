@@ -588,6 +588,14 @@ export class ExternalPlanService {
         }
     }
 
+    /**
+     * Takes a plan the app cannot read out of use. Its revisions and history stay stored, so a
+     * corrected import of the same plan needs a higher revision number.
+     */
+    async removePlan(userId: string, planId: string): Promise<void> {
+        await runTransaction(getDb(), async transaction => { transaction.delete(this.headerRef(userId, planId)); });
+    }
+
     /** Re-validates on read. A revision that no longer satisfies the contract -- because
      * the contract moved, or the document was tampered with -- is `INVALID`, never coerced. */
     async getRevisionState(userId: string, planId: string, revision: number): Promise<DataState<ExternalTrainingPlan | ExternalTrainingPlanV2 | ExternalTrainingPlanV3 | ExternalTrainingPlanV4 | ExternalTrainingPlanV5 | ExternalTrainingPlanV6>> {

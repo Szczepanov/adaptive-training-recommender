@@ -30,15 +30,34 @@ export async function assertNotStarted(transaction: Transaction, db: Firestore, 
     }));
 }
 
+/** True when a newer revision of the plan already governs `date`, so this one is out of date. */
+async function isReplaced(transaction: Transaction, db: Firestore, userId: string,
+    { planId, revision }: { planId: string; revision: number }, date: string): Promise<boolean> {
+    const plan = ['users', userId, 'external_plans', planId] as const;
+    const [header, next] = await Promise.all([
+        transaction.get(doc(db, ...plan)),
+        // The newest revision may start later than the one after this.
+        transaction.get(doc(db, ...plan, 'activations', String(revision + 1))),
+    ]);
+    const governsFrom = (from: unknown): boolean => typeof from === 'string' && from <= date;
+    return (header.exists() && header.data().revision > revision && governsFrom(header.data().supersededFrom))
+        || (next.exists() && governsFrom(next.data().effectiveFrom));
+}
+
 /**
- * Rejects starting a plan session on a date it has been moved away from. Checked only when the
- * overlay has current metadata, so accounts that never use coaching or automatic shift are
- * unaffected. A session opened before midnight keeps its occurrence's date and may still start.
+ * Rejects starting a plan session from a revision that has been replaced, or on a date it has
+ * been moved away from. Moves are checked only when the overlay has current metadata, so an
+ * athlete's own moves, without coaching or automatic shift, behave as before. A session opened
+ * before midnight keeps its occurrence's date and may still start.
  */
 export async function assertStillPlanned(transaction: Transaction, db: Firestore, userId: string,
     start: { source: SessionSourceRef; date: string; occurrenceId?: string }): Promise<void> {
     const { source } = start;
     if (source.kind !== 'external_plan') return;
+    const occurrence = start.occurrenceId
+        ? await transaction.get(doc(db, 'users', userId, 'session_occurrences', start.occurrenceId)) : null;
+    const openedFor: unknown = occurrence?.exists() ? occurrence.data().date : undefined;
+    if (await isReplaced(transaction, db, userId, source, typeof openedFor === 'string' ? openedFor : start.date)) throw new SessionMovedError();
     const revision = ['users', userId, 'external_plans', source.planId, 'revisions', String(source.revision)] as const;
     const [overlaySnapshot, metaSnapshot] = await Promise.all([
         transaction.get(doc(db, ...revision, 'placement', 'current')),
@@ -50,9 +69,6 @@ export async function assertStillPlanned(transaction: Transaction, db: Firestore
     const assignment = overlay?.assignments.find(item => item.sessionId === source.sessionId);
     if (!assignment) return;
     if (assignment.status === 'dropped' || assignment.status === 'superseded') throw new SessionMovedError();
-    if (assignment.date === start.date) return;
-    const occurrence = start.occurrenceId
-        ? await transaction.get(doc(db, 'users', userId, 'session_occurrences', start.occurrenceId)) : null;
-    if (occurrence?.exists() && occurrence.data().date === assignment.date) return;
+    if (assignment.date === start.date || assignment.date === openedFor) return;
     throw new SessionMovedError();
 }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EditablePlan } from '../../coaching/planPublishing';
+import { getLocalDateString } from '../../utils/localDate';
 import { ExternalPlanImport } from '../ExternalPlanImport';
 import { PlanEditor } from './PlanEditor';
 import { loadAthletePlan, openPlan, type AthletePlanLoad } from './PlanLoad';
+import { dayLabel } from './PlanModel';
 import { PlanOverview } from './PlanOverview';
 import { PlanRestart } from './PlanRestart';
 import './PlanEditor.css';
@@ -19,7 +21,7 @@ interface AthletePlanProps {
 type View =
     | { kind: 'overview' }
     | { kind: 'paste' }
-    | { kind: 'editor'; draft: EditablePlan | null; key: number };
+    | { kind: 'editor'; draft: EditablePlan | null; upcoming: boolean; key: number };
 
 export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessError, onDirtyChange }: AthletePlanProps) {
     const [load, setLoad] = useState<AthletePlanLoad | null>(null);
@@ -46,18 +48,19 @@ export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessE
         return () => { latest.current += 1; };
     }, [reload]);
 
-    const showEditor = (draft: EditablePlan | null) => {
+    const showEditor = (draft: EditablePlan | null, upcoming = false) => {
         editorKey.current += 1;
-        setView({ kind: 'editor', draft, key: editorKey.current });
+        setView({ kind: 'editor', draft, upcoming, key: editorKey.current });
         setMessage(null);
         setCopyFallback(null);
     };
 
-    const edit = async () => {
+    // The screen can stay open past midnight, so each action reads the date itself.
+    const edit = async (upcoming: boolean) => {
         setBusy(true);
-        const result = await openPlan(athleteId, today);
+        const result = await openPlan(athleteId, getLocalDateString(), { upcoming });
         setBusy(false);
-        if (result.kind === 'ready') showEditor(result.draft);
+        if (result.kind === 'ready') showEditor(result.draft, upcoming);
         else if (result.kind === 'denied') onAccessError(result.error);
         else {
             onAccessError(null);
@@ -69,7 +72,7 @@ export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessE
         setBusy(true);
         setCopyFallback(null);
         // Current dates only: missed sessions are not laid out again in a copy.
-        const result = await openPlan(athleteId, today, { layOutMissed: false });
+        const result = await openPlan(athleteId, getLocalDateString(), { layOutMissed: false });
         setBusy(false);
         if (result.kind === 'denied') return onAccessError(result.error);
         if (result.kind === 'error') return setMessage(result.message);
@@ -95,7 +98,7 @@ export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessE
                 {message && <p role="alert">{message}</p>}
                 <PlanEditor key={view.key} athleteId={athleteId} coachUid={coachUid} today={today} initialDraft={view.draft}
                     onPublished={() => backToOverview('Plan published.')} onClose={() => backToOverview(null)}
-                    onReload={() => void edit()} onAccessError={onAccessError} onDirtyChange={onDirtyChange} />
+                    onReload={() => void edit(view.upcoming)} onAccessError={onAccessError} onDirtyChange={onDirtyChange} />
             </>
         );
     }
@@ -119,13 +122,18 @@ export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessE
         );
     }
 
+    const { state, upcoming } = load;
+    const hasPlan = state !== null || upcoming !== null;
+    const isOtherPlanNext = state !== null && upcoming !== null && !upcoming.isNewVersion;
+
     return (
         <div className="plan-editor">
             <div className="plan-actions">
-                {load.state && <button type="button" className="plan-primary" disabled={isBusy} onClick={() => void edit()}>Edit plan</button>}
-                <button type="button" className={load.state ? undefined : 'plan-primary'} onClick={() => showEditor(null)}>New plan</button>
+                {hasPlan && <button type="button" className="plan-primary" disabled={isBusy} onClick={() => void edit(false)}>Edit plan</button>}
+                {isOtherPlanNext && <button type="button" disabled={isBusy} onClick={() => void edit(true)}>Edit next plan</button>}
+                <button type="button" className={hasPlan ? undefined : 'plan-primary'} onClick={() => showEditor(null)}>New plan</button>
                 <button type="button" onClick={() => { setMessage(null); setView({ kind: 'paste' }); }}>Paste plan JSON</button>
-                {load.state && <button type="button" disabled={isBusy} onClick={() => void copyJson()}>Copy plan JSON</button>}
+                {hasPlan && <button type="button" disabled={isBusy} onClick={() => void copyJson()}>Copy plan JSON</button>}
             </div>
             {message && <p role="status">{message}</p>}
             {copyFallback && <textarea readOnly rows={10} aria-label="Plan JSON to copy" value={copyFallback} />}
@@ -133,7 +141,16 @@ export function AthletePlan({ athleteId, athleteName, coachUid, today, onAccessE
                 <PlanRestart athleteId={athleteId} athleteName={athleteName} coachUid={coachUid} today={today} onAccessError={onAccessError}
                     onSaved={note => { setMessage(note); void reload(); }} />
             )}
-            {load.state ? <PlanOverview state={load.state} today={today} /> : <p>{athleteName} has no current plan.</p>}
+            {upcoming && (
+                <>
+                    <p className="plan-panel">
+                        {upcoming.isNewVersion ? 'A newer version of this plan' : 'The next plan'} starts on {dayLabel(upcoming.startsOn)}.
+                        {upcoming.isNewVersion && ' Edit plan changes that version.'}
+                    </p>
+                    <PlanOverview state={upcoming.state} today={today} label={`Plan from ${dayLabel(upcoming.startsOn)}`} />
+                </>
+            )}
+            {state ? <PlanOverview state={state} today={today} label="Current plan" /> : <p>{athleteName} has no current plan.</p>}
         </div>
     );
 }

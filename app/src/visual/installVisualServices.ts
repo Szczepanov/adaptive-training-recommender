@@ -130,6 +130,7 @@ export function installVisualServices(fixture: VisualFixture): void {
   });
 
   goalService.listGoals = async () => fixture.goals;
+  goalService.listUnreadableGoalIds = async () => [];
   goalService.getActiveGoals = async () => fixture.goals;
 
   preferencesService.getPreferences = async () => fixture.preferences;

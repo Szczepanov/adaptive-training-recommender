@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addSession, canAddWeek, copySession, emptyPlan, moveSession, removeSession, sessionDate, updateSession } from '../../coaching/planDraft';
 import { openNewPlan, type EditablePlan } from '../../coaching/planPublishing';
 import { PlanRebaseError } from '../../planShift/rebasePlan';
+import { getLocalDateString } from '../../utils/localDate';
 import type { ExternalPlanSessionV6, ExternalTrainingPlanV6 } from '../../sessions/externalPlanV6';
 import { CoachConfirmDialog } from './CoachConfirmDialog';
 import { PlanDateDialog } from './PlanDateDialog';
@@ -56,7 +57,7 @@ export function PlanEditor({ athleteId, coachUid, today, initialDraft, onPublish
             // A reload of a new plan keeps what was written and reads today's training again.
             const plan = values ? emptyPlan(values) : draft?.plan;
             if (plan) {
-                setDraft(await openNewPlan(athleteId, today, plan));
+                setDraft(await openNewPlan(athleteId, getLocalDateString(), plan));
                 setChanges(true);
                 setNotice(null);
             }
@@ -104,7 +105,7 @@ export function PlanEditor({ athleteId, coachUid, today, initialDraft, onPublish
     const publish = async () => {
         setBusy(true);
         setNotice(null);
-        const view = await publishDraft(athleteId, today, draft, coachUid);
+        const view = await publishDraft(athleteId, getLocalDateString(), draft, coachUid);
         setBusy(false);
         if (view.kind === 'published') {
             setChanges(false);
@@ -133,6 +134,11 @@ export function PlanEditor({ athleteId, coachUid, today, initialDraft, onPublish
             {draft.leftBehind.length > 0 && (
                 <p className="plan-panel plan-warning" role="alert">
                     Missed sessions still on a past date: {titlesOf(draft.leftBehind)}. Move or remove them, or they will not be shown again.
+                </p>
+            )}
+            {draft.unplaced.length > 0 && (
+                <p className="plan-panel plan-warning" role="alert">
+                    No free day was left in their week, so these sessions are not in this version: {draft.unplaced.join(', ')}. Add them again if they are still needed.
                 </p>
             )}
             {planWeeks(plan).map(week => (

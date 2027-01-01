@@ -73,10 +73,10 @@ function validateGoalForRead(raw: unknown, userId: string): { goal: UserGoal | n
     };
 }
 
-function parseGoalForRead(raw: unknown, userId: string, documentPath: string): UserGoal {
+function parseGoalForRead(raw: unknown, userId: string): UserGoal {
     const parsed = validateGoalForRead(raw, userId);
     if (!parsed.goal) {
-        throw new Error(`Invalid goal data at ${documentPath}: ${parsed.error ?? 'unknown validation failure'}`);
+        throw new Error(`Invalid goal data: ${parsed.error ?? 'unknown validation failure'}`);
     }
     return parsed.goal;
 }
@@ -88,11 +88,12 @@ function parseGoalForRead(raw: unknown, userId: string, documentPath: string): U
  * getActiveGoals, which return every one of a user's goals in one call; getGoal/
  * updateGoal intentionally keep throwing since those are already scoped to one document.
  */
-function tryParseGoalForRead(raw: unknown, userId: string, documentPath: string): UserGoal | null {
+function tryParseGoalForRead(raw: unknown, userId: string): UserGoal | null {
     try {
-        return parseGoalForRead(raw, userId, documentPath);
-    } catch (error) {
-        console.error(`Skipping invalid goal document at ${documentPath}:`, error);
+        return parseGoalForRead(raw, userId);
+    } catch {
+        // No path or content: a coach reads these goals too, and neither belongs in their log.
+        console.error('Skipping a goal that cannot be read');
         return null;
     }
 }
@@ -174,6 +175,12 @@ export class GoalService {
     /**
      * List all goals for a user
      */
+    /** Goals that lists leave out. They can only be deleted. */
+    async listUnreadableGoalIds(userId: string): Promise<string[]> {
+        const goals = await getDocsRetained(query(collection(getDb(), 'users', userId, this.collectionPath), where('userId', '==', userId)));
+        return goals.docs.filter(item => !validateGoalForRead(item.data(), userId).goal).map(item => item.id);
+    }
+
     async listGoals(userId: string): Promise<UserGoalWithId[]> {
         try {
             const collRef = collection(getDb(), 'users', userId, this.collectionPath);
@@ -191,7 +198,6 @@ export class GoalService {
                     const goal = tryParseGoalForRead(
                         goalDocument.data(),
                         userId,
-                        `users/${userId}/${this.collectionPath}/${goalDocument.id}`,
                     );
                     return goal ? { ...withResolvedCategory(goal), id: goalDocument.id } : null;
                 })
@@ -249,7 +255,6 @@ export class GoalService {
                     const goal = tryParseGoalForRead(
                         goalDocument.data(),
                         userId,
-                        `users/${userId}/${this.collectionPath}/${goalDocument.id}`,
                     );
                     return goal ? { ...withResolvedCategory(goal), id: goalDocument.id } : null;
                 })
@@ -306,7 +311,6 @@ export class GoalService {
                     ...withResolvedCategory(parseGoalForRead(
                         docSnap.data(),
                         userId,
-                        `users/${userId}/${this.collectionPath}/${docSnap.id}`,
                     )),
                     id: docSnap.id,
                 };
@@ -376,9 +380,8 @@ export class GoalService {
         const updated = await runTransaction(getDb(), async transaction => {
             const snapshot = await transaction.get(docRef);
             if (!snapshot.exists()) throw new Error('Goal not found');
-            const documentPath = `users/${userId}/${this.collectionPath}/${goalId}`;
             const existing = {
-                ...withResolvedCategory(parseGoalForRead(snapshot.data(), userId, documentPath)),
+                ...withResolvedCategory(parseGoalForRead(snapshot.data(), userId)),
                 id: goalId,
             };
             const next = mergedGoal(existing, updates);

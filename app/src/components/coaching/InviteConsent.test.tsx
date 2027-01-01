@@ -59,7 +59,7 @@ describe('InviteConsent', () => {
         [invite({ status: 'cancelled' }), 'was cancelled'],
         [invite({ expiresAt: { toMillis: () => 0 } }), 'has expired'],
         [invite({ coachUid: 'athlete-1' }), 'your own invite'],
-        [{ status: 'UNAVAILABLE', operation: 'read', retryable: false }, 'could not be accepted'],
+        [{ status: 'UNAVAILABLE', operation: 'read', retryable: false }, 'already used or cannot be accepted'],
     ])('explains a dead invite and offers a way on', async (state, message) => {
         mocks.readInvite.mockResolvedValue(state);
         const screen = await mount();

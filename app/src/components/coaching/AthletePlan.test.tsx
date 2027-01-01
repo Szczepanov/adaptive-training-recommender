@@ -27,7 +27,7 @@ describe('AthletePlan', () => {
             { session: { ...session, id: 'late', title: 'Synthetic late' }, date: '2027-01-19', status: 'moved', moved: true },
         ] }, input: { evidence: new Map() } } as unknown as ShiftState;
 
-        const html = renderToStaticMarkup(<PlanOverview state={state} today="2027-01-06" />);
+        const html = renderToStaticMarkup(<PlanOverview state={state} today="2027-01-06" label="Current plan" />);
 
         expect(html).toContain('Mon 2027-01-04');
         expect(html).toContain('Missed');

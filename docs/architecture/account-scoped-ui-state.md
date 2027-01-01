@@ -44,7 +44,7 @@ Individual screen keys and explicit reset/cancellation guards remain useful defe
 especially for date-scoped state and asynchronous reads.
 
 `AthleteWorkspace` is keyed by athlete, so a coach never carries one athlete's state into another's screen. It
-releases retained reads when it closes.
+releases retained reads when it closes, and `CoachHome` does the same when the coach leaves the section.
 
 ## Service boundary
 

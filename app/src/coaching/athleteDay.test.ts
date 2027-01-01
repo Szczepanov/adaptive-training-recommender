@@ -74,6 +74,20 @@ describe('createDailyShift', () => {
         expect(onLate).not.toHaveBeenCalled();
     });
 
+    it('waits for a running session, then says once that a check is due', async () => {
+        const shift = vi.fn().mockResolvedValue(shifted);
+        const daily = createDailyShift(shift);
+        expect(daily.setSessionRunning(true)).toBe(false);
+        expect(await daily.run('u1', DAY, vi.fn())).toBeNull();
+        expect(shift).not.toHaveBeenCalled();
+        expect(daily.setSessionRunning(false)).toBe(true);
+        expect(daily.setSessionRunning(false)).toBe(false);
+        expect(await daily.run('u1', DAY, vi.fn())).toEqual(shifted);
+        // Nothing was skipped during this one.
+        daily.setSessionRunning(true);
+        expect(daily.setSessionRunning(false)).toBe(false);
+    });
+
     it('does nothing offline or while the engine plans', async () => {
         vi.stubGlobal('navigator', { onLine: false });
         expect(await createDailyShift().run('u1', DAY, vi.fn())).toEqual({ kind: 'not_checked' });

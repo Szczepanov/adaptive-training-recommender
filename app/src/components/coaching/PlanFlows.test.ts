@@ -4,16 +4,18 @@ import { openPlanForEditing, publishPlan } from '../../coaching/planPublishing';
 import { PlacementChangedError } from '../../planShift/errors';
 import { planShiftService } from '../../planShift/planShiftService';
 import { PlanRebaseError } from '../../planShift/rebasePlan';
-import { decideShift, missedAnswerKey, readShiftState } from '../../planShift/shiftState';
+import { decideShift, missedAnswerKey, readShiftState, readUpcomingState } from '../../planShift/shiftState';
 import { loadAthletePlan, openPlan } from './PlanLoad';
 import { publishDraft } from './PlanPublish';
 import { confirmDone, runRestart } from './PlanRestartFlow';
 import { syntheticDraft } from './PlanTestFixtures';
 
-vi.mock('../../coaching/planPublishing', () => ({ openPlanForEditing: vi.fn(), publishPlan: vi.fn() }));
+vi.mock('../../coaching/planPublishing', async importOriginal => ({
+    ...await importOriginal<typeof import('../../coaching/planPublishing')>(), openPlanForEditing: vi.fn(), publishPlan: vi.fn(),
+}));
 vi.mock('../../planShift/planShiftService', () => ({ planShiftService: { restartPlan: vi.fn(), markDone: vi.fn() } }));
 vi.mock('../../planShift/shiftState', async importOriginal => ({
-    ...await importOriginal<typeof import('../../planShift/shiftState')>(), readShiftState: vi.fn(), decideShift: vi.fn(),
+    ...await importOriginal<typeof import('../../planShift/shiftState')>(), readShiftState: vi.fn(), readUpcomingState: vi.fn(), decideShift: vi.fn(),
 }));
 vi.mock('../../coaching/coachingSettingsService', async importOriginal => ({
     ...await importOriginal<typeof import('../../coaching/coachingSettingsService')>(), coachingSettingsService: { getState: vi.fn() },
@@ -95,6 +97,25 @@ describe('restart', () => {
 });
 
 describe('loading', () => {
+    const stateOf = (planId: string, supersededFrom: string) =>
+        ({ active: { plan: { planId }, header: { startDate: '2026-12-28', supersededFrom } } });
+
+    beforeEach(() => { vi.mocked(readUpcomingState).mockResolvedValue({ kind: 'no_plan' }); });
+
+    it('shows a version or a plan that starts later, and no restart while a newer version waits', async () => {
+        vi.mocked(coachingSettingsService.getState).mockResolvedValue({ status: 'AVAILABLE', data: { autoShiftEnabled: true, trainingDays: ['monday'] } } as never);
+        vi.mocked(decideShift).mockReturnValue({ kind: 'paused', reason: 'no_room', missedSince: '2026-12-28' });
+        vi.mocked(readShiftState).mockResolvedValue({ kind: 'ready', state: stateOf('block', '2026-12-28') } as never);
+        vi.mocked(readUpcomingState).mockResolvedValue({ kind: 'ready', state: stateOf('block', '2027-01-02') } as never);
+        expect(await loadAthletePlan('athlete', '2027-01-01')).toMatchObject({ upcoming: { startsOn: '2027-01-02', isNewVersion: true }, paused: null });
+
+        vi.mocked(readUpcomingState).mockResolvedValue({ kind: 'ready', state: stateOf('other', '2027-01-04') } as never);
+        expect(await loadAthletePlan('athlete', '2027-01-01')).toMatchObject({ upcoming: { startsOn: '2027-01-04', isNewVersion: false }, paused: 'no_room' });
+
+        vi.mocked(readShiftState).mockResolvedValue({ kind: 'no_plan' });
+        expect(await loadAthletePlan('athlete', '2027-01-01')).toMatchObject({ state: null, upcoming: { isNewVersion: false }, paused: null });
+    });
+
     const settings = { status: 'AVAILABLE', data: { autoShiftEnabled: true, trainingDays: ['monday'] } };
 
     it('reports a pause only while automatic shift is on', async () => {

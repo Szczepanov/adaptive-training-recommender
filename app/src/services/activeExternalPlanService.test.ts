@@ -190,6 +190,23 @@ describe('ActiveExternalPlanService', () => {
             expect((await governs('2026-08-31', movedTo('2026-09-01', 'dropped'))).status).toBe('MISSING');
         });
 
+        it('does not bring a replaced revision back when the newer one ends', async () => {
+            const [first, second] = [plan(), plan({ revision: 2, weekCount: 1 })];
+            const hashes = await Promise.all([first, second].map(item => computeContentHash(item as never)));
+            const activation = (revision: number, effectiveFrom: string) => ({ userId: 'u1', planId: 'autumn-block', revision,
+                contentHash: hashes[revision - 1], effectiveFrom, activatedAt: `2026-08-1${revision}T10:00:00Z` });
+            const plans = stubPlans({
+                headers: { 'autumn-block': { status: 'AVAILABLE', data: header({ revision: 2, weekCount: 1, contentHash: hashes[1], supersededFrom: '2026-08-18' }), revision: 'x' } },
+                activations: { status: 'AVAILABLE', data: [activation(1, '2026-08-17'), activation(2, '2026-08-18')], revision: '2' },
+                ...movedTo('2026-09-02'),
+            });
+            vi.mocked(plans.getRevisionState).mockImplementation(async (_user, _plan, revision) =>
+                ({ status: 'AVAILABLE', data: revision === 1 ? first : second, revision: String(revision) }) as never);
+            vi.mocked(plans.getPlacementState).mockImplementation(async (_user, _plan, revision) =>
+                (revision === 1 ? { status: 'AVAILABLE', data: placementDoc([{ sessionId: 'w1-easy', date: '2026-09-02', status: 'moved' }]), revision: 'x' } : { status: 'MISSING' }) as never);
+            expect((await new ActiveExternalPlanService(plans).getActivePlanState('u1', '2026-09-01')).status).toBe('MISSING');
+        });
+
         it('treats a missing or damaged overlay as an ended plan, but never an unreachable one', async () => {
             expect((await governs('2026-08-31')).status).toBe('MISSING');
             expect((await governs('2026-08-31', { placement: { status: 'INVALID', issues: [] } as never })).status).toBe('MISSING');

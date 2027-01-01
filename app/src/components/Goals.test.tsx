@@ -5,11 +5,11 @@ import { coachMount } from './coaching/CoachRender.testSupport';
 vi.mock('react', async original => (await import('./coaching/CoachRender.testSupport')).coachReactMock(await original()));
 vi.mock('./useOverlayDialog', () => ({ useOverlayDialog: () => {} }));
 const mocks = vi.hoisted(() => ({
-    list: vi.fn(), update: vi.fn(), archive: vi.fn(), pause: vi.fn(), remove: vi.fn(), prefs: vi.fn(), intent: vi.fn(),
+    list: vi.fn(), update: vi.fn(), archive: vi.fn(), pause: vi.fn(), remove: vi.fn(), unreadable: vi.fn(), prefs: vi.fn(), intent: vi.fn(),
 }));
 vi.mock('../services/goalService', () => ({
     goalService: {
-        listGoals: mocks.list, updateGoal: mocks.update, archiveGoal: mocks.archive, pauseGoal: mocks.pause,
+        listGoals: mocks.list, listUnreadableGoalIds: mocks.unreadable, updateGoal: mocks.update, archiveGoal: mocks.archive, pauseGoal: mocks.pause,
         deleteGoal: mocks.remove, createGoal: vi.fn(), reactivateGoal: vi.fn(),
     },
 }));
@@ -26,6 +26,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('navigator', { onLine: true });
     mocks.list.mockResolvedValue([goal('active')]);
+    mocks.unreadable.mockResolvedValue([]);
     mocks.prefs.mockResolvedValue(null);
     mocks.intent.mockResolvedValue({ status: 'MISSING' });
 });
@@ -47,6 +48,21 @@ describe('Goals', () => {
         expect(mocks.update).toHaveBeenCalledWith('athlete-1', 'g1', { status: 'paused' }, expect.objectContaining({ coachUid: 'coach-1', area: 'goals' }));
         expect(mocks.archive).toHaveBeenCalledWith('athlete-1', 'g1', expect.objectContaining({ area: 'goals' }));
         expect(mocks.update.mock.calls[0][3].changeId).not.toBe(mocks.archive.mock.calls[0][2].changeId);
+    });
+
+    it('lets the owner delete goals that cannot be read, after asking', async () => {
+        mocks.unreadable.mockResolvedValueOnce(['bad-1']);
+        const screen = await coachMount(<Goals userId="athlete-1" />);
+        await screen.click('Delete unreadable goal');
+        expect(mocks.remove).not.toHaveBeenCalled();
+        await screen.click('Delete');
+        expect(mocks.remove.mock.calls).toEqual([['athlete-1', 'bad-1']]);
+        expect(screen.text()).not.toContain('cannot be read');
+    });
+
+    it('does not look for unreadable goals as a coach', async () => {
+        await coachMount(<Goals userId="athlete-1" coach={coach} />);
+        expect(mocks.unreadable).not.toHaveBeenCalled();
     });
 
     it('offers no delete to a coach', async () => {

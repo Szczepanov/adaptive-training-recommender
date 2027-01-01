@@ -32,7 +32,8 @@ describe('planShift properties over generated plans', () => {
             const done: Record<string, ShiftEvidence> = Object.fromEntries(specs.filter(() => next() < 0.35)
                 .map(spec => [spec.id, next() < 0.5 ? 'completed' as const : 'started' as const]));
             const blockedDates = new Set([plus(WEEK_START, int(28)), plus(WEEK_START, int(28))]);
-            const input = inputFor(plan, today, { trainingDays, done, blockedDates });
+            const nextEffectiveFrom = next() < 0.3 ? plus(today, 3 + int(12)) : null;
+            const input = inputFor(plan, today, { trainingDays, done, blockedDates, nextEffectiveFrom });
             const result = planShift(input);
             const label = `seed ${seed}`;
             expect(JSON.stringify(plan), label).toBe(content);
@@ -42,7 +43,8 @@ describe('planShift properties over generated plans', () => {
             const before = new Map(input.placed.map(item => [item.session.id, item]));
             const after = new Map(result.assignments.map(item => [item.sessionId, item]));
             expect(after.size, label).toBe(result.assignments.length);
-            expect([...after.keys()].sort(), label).toEqual([...before.keys()].sort());
+            const governed = input.placed.filter(item => nextEffectiveFrom === null || item.date < nextEffectiveFrom).map(item => item.session.id);
+            expect([...after.keys()].sort(), label).toEqual(governed.sort());
             const restDates = new Set((plan as { restDays: { week: number; day: typeof DAYS[number] }[] }).restDays
                 .map(rest => plus(WEEK_START, (rest.week - 1) * 7 + DAYS.indexOf(rest.day))));
             const moved = [...after.values()].filter(item => item.date !== before.get(item.sessionId)!.date);
@@ -53,6 +55,7 @@ describe('planShift properties over generated plans', () => {
                 expect(blockedDates.has(item.date) || restDates.has(item.date), `${label}: blocked date`).toBe(false);
                 expect(trainingDays.includes(DAYS[(new Date(`${item.date}T12:00:00Z`).getUTCDay() + 6) % 7]), `${label}: day`).toBe(true);
                 expect(done[item.sessionId], label).toBeUndefined();
+                expect(nextEffectiveFrom === null || item.date < nextEffectiveFrom, `${label}: later revision`).toBe(true);
             }
             const movable = [...after.values()].filter(item => occupiesDate(item.status) && !done[item.sessionId]
                 && before.get(item.sessionId)!.session.placement.flexibility !== 'fixed');

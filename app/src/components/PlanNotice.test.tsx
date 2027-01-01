@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0, effects: [] as Array<() => unknown>,
-  notice: vi.fn(), undo: vi.fn(), markDone: vi.fn(), restart: vi.fn(), changes: vi.fn(), dismissed: vi.fn(), dismiss: vi.fn(), notDone: vi.fn(),
+  notice: vi.fn(), undo: vi.fn(), markDone: vi.fn(), restart: vi.fn(), changes: vi.fn(), dismissed: vi.fn(), dismiss: vi.fn(), notDone: vi.fn(), answers: new Set<string>(),
 }));
 vi.mock('react', async importOriginal => ({
   ...await importOriginal<typeof import('react')>(),
@@ -24,7 +24,7 @@ vi.mock('../planShift/planShiftService', () => ({ planShiftService: {
 vi.mock('../planShift/shiftState', () => ({ missedAnswerKey: (id: string, date: string) => `${id}@${date}` }));
 vi.mock('../coaching/grantService', () => ({ listRecentChanges: mocks.changes }));
 vi.mock('../utils/planNoticeStorage', () => ({
-  isPlanNoticeDismissed: mocks.dismissed, dismissPlanNotice: mocks.dismiss, rememberNotDone: mocks.notDone }));
+  isPlanNoticeDismissed: mocks.dismissed, dismissPlanNotice: mocks.dismiss, rememberNotDone: mocks.notDone, sessionsNotDone: () => mocks.answers }));
 import { PlanNotice, type PlanChanges } from './PlanNotice';
 
 type Props = { children?: ReactNode; onClick?: () => void; role?: string };
@@ -78,7 +78,7 @@ describe('PlanNotice', () => {
     const view = await load();
     expect(view.text).toContain('Monday was missed, so your plan moved.');
     await view.click('I did it');
-    expect(mocks.undo).toHaveBeenCalledWith('u1', '2027-01-05', ['a']);
+    expect(mocks.undo).toHaveBeenCalledWith('u1', '2027-01-05', ['a'], mocks.answers);
     expect(onChanged).toHaveBeenCalledOnce();
   });
 
@@ -112,9 +112,30 @@ describe('PlanNotice', () => {
     changes = { ...changes, hasCoach: false };
     mocks.restart.mockResolvedValue({ kind: 'paused', reason: 'no_room', missedSince: '2026-12-28' });
     await render().click('Restart');
-    expect(mocks.restart).toHaveBeenCalledWith('u1', '2027-01-05', '2027-01-05');
+    expect(mocks.restart).toHaveBeenCalledWith('u1', '2027-01-05', '2027-01-05', { notDone: mocks.answers });
     expect(render().text).toContain('no longer fit in the plan');
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('a question raised by a restart is asked, and the answer continues the restart', async () => {
+    changes = { ...changes, shift: { kind: 'paused', reason: 'long_gap', missedSince: '2026-12-28' } };
+    mocks.restart.mockResolvedValueOnce({ kind: 'confirm', sessions: [{ sessionId: 'a', title: 'Squat', date: '2026-12-28' }] })
+      .mockResolvedValueOnce({ kind: 'shifted' });
+    await (await load()).click('Restart');
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(render().text).toContain('Did you do Squat on Monday?');
+    await render().click('No');
+    expect(mocks.notDone).toHaveBeenCalledWith('u1', 'a@2026-12-28');
+    expect(mocks.restart).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it('a question raised while undoing is left to the next check, never turned into a restart', async () => {
+    mocks.notice.mockResolvedValue({ id: 'e1', missed: [{ sessionId: 'a', title: 'Squat', date: '2027-01-04' }] });
+    mocks.undo.mockResolvedValue({ kind: 'confirm', sessions: [{ sessionId: 'b', title: 'Press', date: '2027-01-04' }] });
+    await (await load()).click('I did it');
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(mocks.restart).not.toHaveBeenCalled();
   });
 
   it('mentions a recent coach change but not an old one', async () => {

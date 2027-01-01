@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import type { PlacementMeta } from '../../src/planShift/placementMeta';
 import { resolvePlacement } from '../../src/engine/externalPlacement';
 import type { ExternalPlanPlacement, ExternalTrainingPlan } from '../../src/engine/models';
@@ -113,6 +114,12 @@ test('missed sessions move when the athlete opens the app, and "I did it" moves 
   await expect(page.getByText(/so your plan moved/)).toHaveCount(0);
 });
 
+/** Phone width: nothing may scroll sideways on the screen that is open now. */
+async function expectFitsPhone(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+}
+
 test('the coach edits a shifted plan and the athlete’s dates do not jump back', async ({ page, browser }) => {
   const today = getLocalDateString();
   const [athlete, coach] = [await provisionAthlete(), await provisionAthlete()];
@@ -129,7 +136,9 @@ test('the coach edits a shifted plan and the athlete’s dates do not jump back'
   // Keyboard: Escape asks before dropping changes, and focus returns to where the coach was.
   const edit = coachPage.getByRole('button', { name: 'Edit Session c' });
   const dialog = coachPage.getByRole('dialog', { name: 'Edit session' });
+  await expectFitsPhone(coachPage);
   await edit.click();
+  await expectFitsPhone(coachPage);
   await dialog.getByLabel('Session title').fill('Dropped');
   await coachPage.keyboard.press('Escape');
   await coachPage.getByRole('dialog', { name: 'Discard session changes?' }).getByRole('button', { name: 'Discard' }).click();
@@ -139,11 +148,13 @@ test('the coach edits a shifted plan and the athlete’s dates do not jump back'
   await dialog.getByRole('button', { name: 'Save session' }).click();
   await coachPage.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(coachPage.getByText('Plan published.')).toBeVisible();
+  await expectFitsPhone(coachPage);
 
   expect(await shownDates(athlete, plan.planId, 2)).toEqual(shifted);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Start Session a', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Your coach updated your plan.')).toBeVisible();
+  await expectFitsPhone(page);
 });
 
 test('after a long gap the plan is paused until the coach restarts it', async ({ page, browser }) => {

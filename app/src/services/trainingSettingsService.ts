@@ -68,6 +68,25 @@ export function migrateLegacyConstraints(userId: string, constraints: UserConstr
     return result;
 }
 
+/** The stored settings cannot be parsed, so nothing can be saved until they are reset. */
+export class UnreadableSettingsError extends Error {
+    constructor() {
+        super('Training settings are invalid. Please review and save them again.');
+        this.name = 'UnreadableSettingsError';
+    }
+}
+
+const RECOVERABLE_SECTIONS = ['equipment', 'guardrails', 'injuries', 'injuryHistory', 'defaults', 'preferences', 'migration', 'recoveryBootstrapDate'] as const;
+
+/** Default settings with every stored section that can still be read put back. */
+export function recoverSettings(userId: string, raw: Record<string, unknown>, now = timestamp()): Record<string, unknown> {
+    const defaults: Record<string, unknown> = { ...createDefaultTrainingSettings(userId, now), ...(raw.createdAt === undefined ? {} : { createdAt: raw.createdAt }) };
+    return RECOVERABLE_SECTIONS.reduce((kept, section) => {
+        const next = { ...kept, [section]: raw[section] };
+        return raw[section] !== undefined && parseTrainingSettings(next, userId) ? next : kept;
+    }, defaults);
+}
+
 export function mergeSettings(
     current: TrainingSettings,
     update: TrainingSettingsUpdate,
@@ -330,8 +349,18 @@ export class TrainingSettingsService {
     async getTrainingSettings(userId: string): Promise<TrainingSettings> {
         const state = await this.getTrainingSettingsState(userId);
         if (state.status === 'AVAILABLE') return state.data;
-        if (state.status === 'INVALID') throw new Error('Training settings are invalid. Please review and save them again.');
+        if (state.status === 'INVALID') throw new UnreadableSettingsError();
         throw new Error('Training settings are temporarily unavailable. Please retry.');
+    }
+
+    /** Replaces only the sections that cannot be read. Readable settings are left untouched. */
+    async resetUnreadableSettings(userId: string): Promise<void> {
+        const ref = this.ref(userId);
+        await runTransaction(getDb(), async transaction => {
+            const snapshot = await transaction.get(ref);
+            if (!snapshot.exists() || parseTrainingSettings(snapshot.data(), userId)) return;
+            transaction.set(ref, recoverSettings(userId, snapshot.data()));
+        });
     }
 
     async updateTrainingSettings(userId: string, update: TrainingSettingsUpdate, context?: CoachWriteContext): Promise<TrainingSettings> {
@@ -349,7 +378,7 @@ export class TrainingSettingsService {
             } else {
                 const parsed = parseTrainingSettings(snapshot.data(), userId);
                 if (!parsed) {
-                    throw new Error('Training settings are invalid. Please review and save them again.');
+                    throw new UnreadableSettingsError();
                 }
                 current = parsed;
             }
@@ -391,7 +420,7 @@ export class TrainingSettingsService {
             } else {
                 const parsed = parseTrainingSettings(snapshot.data(), userId);
                 if (!parsed) {
-                    throw new Error('Training settings are invalid. Please review and save them again.');
+                    throw new UnreadableSettingsError();
                 }
                 current = parsed;
             }

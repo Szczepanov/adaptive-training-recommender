@@ -15,6 +15,24 @@
           && (!('supersededFrom' in data) || data.supersededFrom == null || isValidActivityDate(data.supersededFrom));
       }
 
+      // ADR-0055: the header decides which plan the app resolves for the whole account, so a
+      // client that skips the import validator must not be able to leave one that points at
+      // nothing, outranks every later import, or uses up the revision numbers.
+      function isCoachPublish(userId, planId) {
+        let data = request.resource.data;
+        let at = data.importedAt;
+        let revision = getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(string(data.revision))).data;
+        let activation = getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/activations/$(string(data.revision))).data;
+        return data.planId == planId
+          && data.revision <= (resource == null ? 0 : resource.data.revision) + 100
+          && at.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$')
+          && timestamp.date(int(at[0:4]), int(at[5:7]), int(at[8:10])) <= request.time + duration.value(1, 'd')
+          && revision.startDate == data.startDate
+          && revision.weekCount == data.weekCount
+          && activation.contentHash == data.contentHash
+          && activation.activatedAt == at;
+      }
+
       // Issue #1202 (ADR-0053): the week range (1..weekCount), the weekday enum and the
       // required week/day presence are owned by validateRestDays (externalPlanV3.ts), which
       // validateExternalPlanImport runs in ExternalPlanService.import before the revision is
@@ -122,8 +140,9 @@
       }
 
       allow read: if canRead(userId);
-      allow create: if hasValidExternalPlanHeader(userId);
+      allow create: if hasValidExternalPlanHeader(userId) && (isOwner(userId) || isCoachPublish(userId, planId));
       allow update: if hasValidExternalPlanHeader(userId)
+        && (isOwner(userId) || isCoachPublish(userId, planId))
         && resource.data.userId == userId
         && request.resource.data.planId == resource.data.planId
         && request.resource.data.revision >= resource.data.revision;
@@ -167,6 +186,8 @@
           allow read: if canRead(userId);
           allow create, update: if hasValidExternalPlanPlacement(userId)
             && canWrite(userId, ['plan', 'schedule'])
+            // ADR-0055: dates set by a coach always come with the record of who set them.
+            && (isOwner(userId) || getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement_meta/current).data.placementUpdatedAt == request.resource.data.updatedAt)
             && placementId == 'current'
             && request.resource.data.planId == planId
             && string(request.resource.data.revision) == revisionId
@@ -196,7 +217,9 @@
             && request.resource.data.placementUpdatedAt == getAfter(/databases/$(database)/documents/users/$(userId)/external_plans/$(planId)/revisions/$(revisionId)/placement/current).data.updatedAt
             && request.resource.data.setBy is map && request.resource.data.setBy.size() <= 120
             && request.resource.data.setBy.values().hasOnly(['coach', 'auto_shift'])
-            && (!('autoShift' in request.resource.data) || hasValidAutoShift(request.resource.data.autoShift));
+            // Only the athlete's own app runs the automatic shift.
+            && (!('autoShift' in request.resource.data)
+              || (isOwner(userId) && hasValidAutoShift(request.resource.data.autoShift)));
         }
       }
 

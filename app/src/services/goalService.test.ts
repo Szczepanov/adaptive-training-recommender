@@ -193,6 +193,16 @@ describe('GoalService persistence shape', () => {
             const service = new GoalService();
             await expect(service.listGoals('u1')).resolves.toEqual([]);
             await expect(service.getActiveGoals('u1')).resolves.toEqual([]);
+            await expect(service.listUnreadableGoalIds('u1')).resolves.toEqual([eventGoal.id]);
+        });
+
+        it('names neither the athlete nor the goal in the log, which a coach also fills', async () => {
+            const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+            firestore.getDocs.mockResolvedValue({ docs: [{ id: eventGoal.id, data: () => invalidPersistedGoal }] });
+            await new GoalService().listGoals('athlete-uid');
+            expect(log).toHaveBeenCalled();
+            expect(JSON.stringify(log.mock.calls)).not.toMatch(new RegExp(`athlete-uid|${eventGoal.id}`));
+            log.mockRestore();
         });
 
         it('keeps every other valid goal when only one of several is invalid (listGoals/getActiveGoals blast radius)', async () => {

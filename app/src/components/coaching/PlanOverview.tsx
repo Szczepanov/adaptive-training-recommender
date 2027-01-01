@@ -13,8 +13,8 @@ function statusLabel(item: Placed, state: ShiftState, today: string): string {
     return item.status === 'moved' ? 'Moved' : 'Planned';
 }
 
-/** The athlete's current plan by week, with the dates shown to them. */
-export function PlanOverview({ state, today }: { state: ShiftState; today: string }) {
+/** One plan by week, with the dates shown to the athlete. */
+export function PlanOverview({ state, today, label }: { state: ShiftState; today: string; label: string }) {
     const { plan, placed } = state.active;
     const ordered = [...placed].sort((a, b) => a.date.localeCompare(b.date));
     const lastDate = ordered[ordered.length - 1]?.date ?? plan.startDate;
@@ -25,8 +25,9 @@ export function PlanOverview({ state, today }: { state: ShiftState; today: strin
         weeks.push({ week, items: ordered.filter(item => item.date >= dates[0] && item.date <= dates[6]) });
     }
     return (
-        <section aria-label="Current plan">
+        <section aria-label={label}>
             <h3>{plan.title}</h3>
+            <p className="plan-muted">{label}</p>
             {weeks.map(({ week, items }) => (
                 <details key={week} className="plan-week" open={weekDates(plan.startDate, week)[6] >= today}>
                     <summary>Week {week}</summary>

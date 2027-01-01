@@ -54,6 +54,10 @@ describe('PlanEditor', () => {
         expect(html).toContain('Add session on Tue 2027-01-05');
     });
 
+    it('names sessions that had no free day', () => {
+        expect(render(syntheticDraft({ unplaced: ['Synthetic row'] }))).toContain('not in this version: Synthetic row');
+    });
+
     it('disables publishing while offline', () => {
         vi.stubGlobal('navigator', { onLine: false });
         const html = render(syntheticDraft());

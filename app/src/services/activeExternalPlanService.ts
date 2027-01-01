@@ -546,7 +546,9 @@ export class ActiveExternalPlanService {
                 const endDate = planEndDate(revision.data);
                 const isPastEnd = date > endDate;
                 // ADR-0055: a shifted plan may finish late. Its overlay is read only inside that window.
+                // A replaced revision never comes back that way: only the newest one can finish late.
                 if (revision.data.startDate > date || date > addDaysToLocalDateString(endDate, MAX_DAYS_PAST_PLAN)) continue;
+                if (isPastEnd && activation !== applicableActivations[0]) continue;
 
                 const placementState = await (cache
                     ? read(cache.placements, revisionKey, () => this.plans.getPlacementState(userId, latestHeader.planId, activation.revision))

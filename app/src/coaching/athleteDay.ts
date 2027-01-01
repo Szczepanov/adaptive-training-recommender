@@ -36,18 +36,31 @@ export interface DailyShift {
   /**
    * Runs the automatic shift once per day and remembers the answer. A failed or unfinished check
    * is tried again on the next call. `onLate` reports a result that came after the time limit.
+   * Null, and nothing runs, while a session is in progress.
    */
-  run(userId: string, today: string, onLate: (outcome: ShiftOutcome) => void): Promise<ShiftOutcome>;
+  run(userId: string, today: string, onLate: (outcome: ShiftOutcome) => void): Promise<ShiftOutcome | null>;
+  /** True when a session has just ended and a check was skipped during it, so it is due now. */
+  setSessionRunning(isRunning: boolean): boolean;
   /** Forgets the answer, because the plan or the athlete's answers have changed. */
   reset(): void;
 }
 
 export function createDailyShift(shift: (userId: string, today: string) => Promise<ShiftOutcome> = shiftPlan): DailyShift {
   let current: { key: string; result: Promise<ShiftOutcome> } | null = null;
+  let isSessionRunning = false;
+  let wasSkipped = false;
 
   return {
     reset() { current = null; },
+    setSessionRunning(isRunning) {
+      isSessionRunning = isRunning;
+      const isDue = !isRunning && wasSkipped;
+      if (isDue) wasSkipped = false;
+      return isDue;
+    },
     async run(userId, today, onLate) {
+      wasSkipped = isSessionRunning;
+      if (isSessionRunning) return null;
       const key = `${userId}:${today}`;
       if (current?.key === key) return withTimeout(current.result, NOT_CHECKED);
       const attempt = {

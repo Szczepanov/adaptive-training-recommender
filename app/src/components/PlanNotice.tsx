@@ -5,7 +5,7 @@ import { planShiftService, type ShiftNotice, type ShiftOutcome } from '../planSh
 import { missedAnswerKey } from '../planShift/shiftState';
 import type { ActiveExternalPlan } from '../services/activeExternalPlanService';
 import { addDaysToLocalDateString } from '../utils/localDate';
-import { dismissPlanNotice, isPlanNoticeDismissed, rememberNotDone } from '../utils/planNoticeStorage';
+import { dismissPlanNotice, isPlanNoticeDismissed, rememberNotDone, sessionsNotDone } from '../utils/planNoticeStorage';
 import './PlanNotice.css';
 
 const COACH_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,6 +44,7 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
   const [moved, setMoved] = useState<ShiftNotice | null>(null);
   const [coachChange, setCoachChange] = useState<CoachChangeWithId | null>(null);
   const [restartOn, setRestartOn] = useState(date);
+  const [asked, setAsked] = useState<Extract<ShiftOutcome, { kind: 'confirm' }> | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -72,7 +73,7 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
     return () => { isCurrent = false; };
   }, [userId, hasCoach, activePlan]);
 
-  const save = async (action: () => Promise<ShiftOutcome | void>) => {
+  const save = async (action: () => Promise<ShiftOutcome | void>, isRestart = false) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setIsBusy(true);
@@ -86,6 +87,10 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
           : 'Your sessions no longer fit in the plan from that date. Choose an earlier date, or edit your plan.');
         return;
       }
+      if (isRestart && outcome?.kind === 'confirm') {
+        setAsked(outcome);
+        return;
+      }
       onChanged();
     } catch {
       setError('That could not be saved. Your plan may have changed. Reload and try again.');
@@ -95,17 +100,27 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
     }
   };
 
+  const restart = () => planShiftService.restartPlan(userId, date, restartOn, { notDone: sessionsNotDone(userId) });
+  /** A question raised by Restart continues the restart; any other answer just checks again. */
+  const answer = (record: () => Promise<void> | void) => void save(async () => {
+    await record();
+    if (!asked) return;
+    setAsked(null);
+    return restart();
+  }, asked !== null);
+  const question = asked ?? (shift?.kind === 'confirm' ? shift : null);
+
   const errorLine = error && <p className="plan-notice-error" role="alert">{error}</p>;
 
-  if (shift?.kind === 'confirm') {
-    const [session] = shift.sessions;
+  if (question) {
+    const [session] = question.sessions;
     return (
       <section className="plan-notice" aria-label="Plan update">
         <p>Did you do {session.title} on {dayName(session.date)}?</p>
         <div className="plan-notice-actions">
-          <button type="button" disabled={isBusy} onClick={() => void save(() =>
+          <button type="button" disabled={isBusy} onClick={() => answer(() =>
             planShiftService.markDone(userId, date, session.sessionId, session.date))}>Yes</button>
-          <button type="button" disabled={isBusy} onClick={() => void save(async () =>
+          <button type="button" disabled={isBusy} onClick={() => answer(() =>
             rememberNotDone(userId, missedAnswerKey(session.sessionId, session.date)))}>No</button>
         </div>
         {errorLine}
@@ -124,8 +139,7 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
                 <input type="date" value={restartOn} min={date} max={addDaysToLocalDateString(date, 60)}
                   onChange={event => setRestartOn(event.target.value)} />
               </label>
-              <button type="button" disabled={isBusy || !restartOn} onClick={() => void save(() =>
-                planShiftService.restartPlan(userId, date, restartOn))}>Restart</button>
+              <button type="button" disabled={isBusy || !restartOn} onClick={() => void save(restart, true)}>Restart</button>
             </div>
           </>
         )}
@@ -141,7 +155,7 @@ export function PlanNotice({ userId, date, activePlan, changes }: PlanNoticeProp
         <div className="plan-notice-actions">
           {moved.missed.map(item => (
             <button key={item.sessionId} type="button" disabled={isBusy}
-              onClick={() => void save(() => planShiftService.undoShift(userId, date, [item.sessionId]))}>
+              onClick={() => void save(() => planShiftService.undoShift(userId, date, [item.sessionId], sessionsNotDone(userId)))}>
               {moved.missed.length === 1 ? 'I did it' : `I did ${item.title} (${dayName(item.date)})`}
             </button>
           ))}

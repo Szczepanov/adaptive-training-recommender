@@ -678,7 +678,8 @@ clears itself if access has ended.
 
 **Plan editing.** `AthletePlan` opens the plan from the dates currently shown. `PlanEditor` holds the draft in
 memory and publishes a new immutable revision, effective today or, when the athlete has already started
-something today, tomorrow. Publishing is refused when the plan changed since it was opened.
+something today, tomorrow. Publishing is refused when the plan changed since it was opened. While a newer
+version or a first plan has not started yet, **Edit next plan** opens that one and keeps its start date.
 
 **Athlete.** `PlanNotice` is the single line on Home for coach changes, moved sessions (**I did it**), the
 "Did you do…?" question and a paused plan. `CoachAccessSection` in Preferences lists who has access and what
@@ -686,8 +687,13 @@ they changed, and removes access.
 
 **Automatic shift.** Runs in the athlete's app before the day is composed, once per day, in ledger mode, online
 and not during a session. Home opens with the stored dates after 5 seconds, and reloads if the shift finishes
-later. A session start and a shift exclude each other in their transactions. If the shift saved first, the start is
-refused and Home says "Your plan just changed".
+later. A session start and a shift exclude each other in their transactions. If the shift saved first, or a newer plan
+version now covers that day, the start is refused and Home says "Your plan just changed". Sessions on days that a newer
+version covers are never moved.
+
+**Stored data that cannot be read.** It is never ignored silently. The account owner, not a coach, gets a confirmed way out:
+**Remove unreadable plan** on Plan, **Reset unreadable settings** in Training Setup (readable sections are kept), and
+**Delete unreadable goal** in Goals.
 
 ## Save/write ownership by flow
 

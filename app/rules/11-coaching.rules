@@ -6,7 +6,9 @@
         return /databases/$(database)/documents/users/$(request.auth.uid)/coach_grants/$(data.coachUid);
       }
 
-      allow get: if request.auth != null;
+      // A used invite names the athlete, so an old link tells nobody else who they are.
+      allow get: if request.auth != null
+        && (resource == null || resource.data.status != 'accepted' || request.auth.uid in [resource.data.coachUid, resource.data.acceptedBy]);
       allow list: if request.auth != null && resource.data.coachUid == request.auth.uid;
       allow create: if request.auth != null
         && code.matches('^[0-9a-f]{32}$')

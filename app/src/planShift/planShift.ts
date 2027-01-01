@@ -48,6 +48,9 @@ export function weekdayOfDate(date: string): ExternalWeekday {
 
 const isFixed = (item: PlacedSession): boolean => item.session.placement.flexibility === 'fixed';
 const isOpen = (item: PlacedSession): boolean => item.status === 'planned' || item.status === 'moved';
+/** False for a date that a later revision, or a plan imported later, has taken over. */
+const isGoverned = (input: Pick<PlanShiftInput, 'nextEffectiveFrom'>, date: string): boolean =>
+    input.nextEffectiveFrom === null || date < input.nextEffectiveFrom;
 
 /** Open movable sessions before `today` with no record of being started or done. */
 export function missedSessions(input: Pick<PlanShiftInput, 'placed' | 'effectiveFrom' | 'today' | 'evidence'>): PlacedSession[] {
@@ -90,7 +93,7 @@ function countSlots(isSlot: (date: string) => boolean, after: string, through: s
 function moveGroups(input: PlanShiftInput, dates: readonly string[], isSlot: (date: string) => boolean): Map<string, string> | null {
     const planEnd = addDaysToLocalDateString(input.plan.startDate, input.plan.weekCount * 7 - 1);
     const lastAllowed = addDaysToLocalDateString(planEnd, MAX_DAYS_PAST_PLAN);
-    const isReachable = (date: string) => date <= lastAllowed && (input.nextEffectiveFrom === null || date < input.nextEffectiveFrom);
+    const isReachable = (date: string) => date <= lastAllowed && isGoverned(input, date);
     const moves = new Map<string, string>();
     const earliest = input.startOn && input.startOn > input.today ? input.startOn : input.today;
     let previous: { from: string; to: string } | null = null;
@@ -119,7 +122,7 @@ function crossesEvent(placed: readonly PlacedSession[], moves: ReadonlyMap<strin
 }
 
 /**
- * Every session on or after the effective date, pinned. Unmoved sessions keep their date and
+ * Every session this revision still shows from its effective date on, pinned. Unmoved sessions keep their date and
  * status, so a later change of occupancy cannot make them drift.
  */
 function pinAssignments(input: PlanShiftInput, dropped: ReadonlySet<string>, moving: ReadonlySet<string>, moves: ReadonlyMap<string, string>): ExternalPlacementAssignment[] {
@@ -138,7 +141,8 @@ function pinAssignments(input: PlanShiftInput, dropped: ReadonlySet<string>, mov
             const placed = placedById.get(item.sessionId);
             return placed ? next(placed, item) : item;
         }),
-        ...input.placed.filter(item => !assigned.has(item.session.id) && item.date >= input.effectiveFrom).map(item => next(item)),
+        ...input.placed.filter(item => !assigned.has(item.session.id) && item.date >= input.effectiveFrom && isGoverned(input, item.date))
+            .map(item => next(item)),
     ];
 }
 
@@ -159,7 +163,7 @@ export function planShift(input: PlanShiftInput): ShiftResult {
     const dropped = new Set(missed.filter(item => item.session.placement.ifMissed === 'drop').map(item => item.session.id));
     const firstMoving = missed.filter(item => !dropped.has(item.session.id)).map(item => item.date).sort()[0];
     const movable = firstMoving === undefined ? [] : input.placed.filter(item => isOpen(item) && !isFixed(item)
-        && item.date >= firstMoving && !dropped.has(item.session.id) && !input.evidence.has(item.session.id));
+        && item.date >= firstMoving && isGoverned(input, item.date) && !dropped.has(item.session.id) && !input.evidence.has(item.session.id));
     const moves = moveGroups(input, [...new Set(movable.map(item => item.date))].sort(), slotTest(input));
     if (!moves) return { kind: 'paused', reason: 'no_room', missedSince };
     if (crossesEvent(input.placed, moves)) return { kind: 'paused', reason: 'event', missedSince };

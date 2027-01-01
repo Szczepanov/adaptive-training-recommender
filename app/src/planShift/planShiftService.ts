@@ -170,7 +170,9 @@ function missedInShift(event: PlacementEvent, shiftedOn: string): { sessionId: s
 }
 
 async function shiftEvent(userId: string, meta: PlacementMeta): Promise<PlacementEvent | null> {
-    return meta.autoShift ? externalPlanService.getPlacementEvent(userId, meta.planId, meta.revision, meta.autoShift.eventId) : null;
+    if (!meta.autoShift) return null;
+    const event = await externalPlanService.getPlacementEvent(userId, meta.planId, meta.revision, meta.autoShift.eventId);
+    return event?.origin === 'auto_shift' ? event : null;
 }
 
 /** What the last shift did, while it is still what decides the dates and recent enough to matter. */
@@ -186,7 +188,7 @@ async function getShiftNotice(userId: string, active: ActiveExternalPlan, today:
  * "I did it": puts back the dates from before the shift, marks the chosen sessions completed on
  * their original dates, and shifts again for anything still missed.
  */
-async function undoShift(userId: string, today: string, doneSessionIds: readonly string[]): Promise<ShiftOutcome> {
+async function undoShift(userId: string, today: string, doneSessionIds: readonly string[], notDone?: ReadonlySet<string>): Promise<ShiftOutcome> {
     const read = await readShiftState(userId, today, { askAboutActivities: false });
     if (read.kind !== 'ready') return { kind: 'not_checked' };
     const { active, meta }: ShiftState = read.state;
@@ -200,8 +202,9 @@ async function undoShift(userId: string, today: string, doneSessionIds: readonly
     if (history.status !== 'AVAILABLE') return { kind: 'not_checked' };
     const setBy = replaySetBy([...history.data, { recordedAt: `${meta.placementUpdatedAt}~undo`, previous: event.assignments, assignments: restored }]);
     await saveDates(userId, active, today, restored, { setBy });
-    const again = await run(userId, today);
-    return again.kind === 'none' ? { kind: 'shifted' } : again;
+    // The answer is saved. A failed second check is not a failed undo: the next one picks it up.
+    const again = await run(userId, today, notDone).catch((): ShiftOutcome => ({ kind: 'not_checked' }));
+    return again.kind === 'none' || again.kind === 'not_checked' ? { kind: 'shifted' } : again;
 }
 
 export const planShiftService = { run, restartPlan, undoShift, markDone, getShiftNotice };

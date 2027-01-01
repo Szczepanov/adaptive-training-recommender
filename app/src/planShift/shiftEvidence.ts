@@ -7,8 +7,8 @@ import { collection, getDocsFromServer, orderBy, query, where } from 'firebase/f
 import { getDb } from '../firebase';
 import { normalizeModality } from '../derived/training/performedTrainingFacts';
 import type { PlacedSession } from '../engine/externalPlacement';
-import { parseSessionExecutionDocument } from '../persistence/parsers/sessionExecution';
 import { parseNormalizedGarminActivity } from '../persistence/parsers/trainingHistory';
+import { sessionExecutionService } from '../services/sessionExecutionService';
 import type { SessionExecution } from '../sessions/models';
 import { isProviderActivityRef, isStructuredExecutionRef } from '../training-occurrence/models';
 import { performedTrainingOccurrenceRepository } from '../training-occurrence/repository';
@@ -19,15 +19,8 @@ function inDateRange(userId: string, name: string, from: string, through: string
 }
 
 /** Every execution in the range, or null when one cannot be read. */
-export async function readExecutions(userId: string, from: string, through: string): Promise<SessionExecution[] | null> {
-    const snapshot = await getDocsFromServer(inDateRange(userId, 'session_executions', from, through));
-    const executions: SessionExecution[] = [];
-    for (const item of snapshot.docs) {
-        const parsed = parseSessionExecutionDocument(item.data(), item.ref.path);
-        if (parsed.status !== 'AVAILABLE' || parsed.data.executionId !== item.id) return null;
-        executions.push(parsed.data);
-    }
-    return executions;
+export function readExecutions(userId: string, from: string, through: string): Promise<SessionExecution[] | null> {
+    return sessionExecutionService.getAllExecutionsFromServer(userId, from, through);
 }
 
 /** Started or completed sessions of a plan, whichever revision the execution was recorded under. */

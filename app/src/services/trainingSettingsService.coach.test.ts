@@ -33,6 +33,25 @@ beforeEach(() => {
     firestore.transaction.get.mockResolvedValue(snap(stored));
 });
 
+describe('resetUnreadableSettings', () => {
+    it('replaces only the sections that cannot be read', async () => {
+        const injuries = [{ id: 'i1', severity: 'monitor', region: 'knee', createdAt: '2026-12-01' }];
+        firestore.transaction.get.mockResolvedValue(snap({ ...stored, equipment: 'junk', injuries, recoveryBootstrapDate: '2026-12-10' }));
+        await service.resetUnreadableSettings('athlete');
+        expect(firestore.transaction.set).toHaveBeenCalledTimes(1);
+        expect(firestore.transaction.set.mock.calls[0][1]).toMatchObject({
+            createdAt: stored.createdAt, equipment: stored.equipment, injuries, recoveryBootstrapDate: '2026-12-10',
+        });
+    });
+
+    it('leaves readable or missing settings alone', async () => {
+        await service.resetUnreadableSettings('athlete');
+        firestore.transaction.get.mockResolvedValue(snap(undefined));
+        await service.resetUnreadableSettings('athlete');
+        expect(firestore.transaction.set).not.toHaveBeenCalled();
+    });
+});
+
 describe('updateTrainingSettings', () => {
     it('without a context writes the whole document and no coach document', async () => {
         const updated = await service.updateTrainingSettings('athlete', { equipment: { free_weights: true } });

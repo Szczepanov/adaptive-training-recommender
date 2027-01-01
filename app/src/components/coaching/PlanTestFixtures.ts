@@ -16,5 +16,5 @@ export function syntheticDraft(overrides: Partial<EditablePlan> = {}): EditableP
         },
     });
     return { plan, base: null, openedOn: '2027-01-01', effectiveFrom: '2027-01-01', locked: new Set(), completed: new Set(),
-        laidOut: [], leftBehind: [], ...overrides };
+        laidOut: [], leftBehind: [], unplaced: [], ...overrides };
 }

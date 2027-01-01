@@ -9,7 +9,7 @@ export const COACH_INVITE_MESSAGES: Record<InviteErrorCode, string> = {
     cancelled: 'This invite was cancelled.',
     own: 'This is your own invite. Send the link to your athlete.',
     already_active: 'This coach already has access. Nothing changed.',
-    denied: 'This invite could not be accepted. Ask your coach for a new one.',
+    denied: 'This invite was already used or cannot be accepted. Ask your coach for a new one.',
     unavailable: 'Could not reach the server. Check your connection and try again.',
 };
 

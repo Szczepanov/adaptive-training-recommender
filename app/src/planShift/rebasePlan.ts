@@ -4,7 +4,7 @@
  * writes the shown dates into it instead. Pure: content is never changed, only placement.
  */
 import { impliedDate, occupiesDate, resolvePlacement, type PlacedSession } from '../engine/externalPlacement';
-import type { ExternalPlacementAssignment, ExternalTrainingPlan } from '../engine/models';
+import type { ExternalPlacementAssignment, ExternalTrainingPlan, FixedActivity } from '../engine/models';
 import { EXTERNAL_PLAN_SCHEMA_V6, type ExternalPlanSessionV6, type ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
 import { isDefinitionBearingExternalPlan, type AnyExternalTrainingPlan } from '../sessions/externalPlanV2';
 import { getDayDiff } from '../utils/localDate';
@@ -99,10 +99,11 @@ export function rebasePlan(plan: AnyExternalTrainingPlan, shown: readonly ShownS
 
 /**
  * Placement to store with the revision: completed marks, and any session the resolver would not
- * put on its own authored day (a fixed session or a rest day is already there).
+ * put on its own authored day (a fixed session, a fixed activity or a rest day is already there).
  */
-export function placementForRevision(plan: ExternalTrainingPlanV6, completed: ReadonlySet<string>): ExternalPlacementAssignment[] {
-    const resolved = new Map(resolvePlacement(plan as unknown as ExternalTrainingPlan, null).map(item => [item.session.id, item.date]));
+export function placementForRevision(plan: ExternalTrainingPlanV6, completed: ReadonlySet<string>,
+    fixedActivities: readonly FixedActivity[] = []): ExternalPlacementAssignment[] {
+    const resolved = new Map(resolvePlacement(plan as unknown as ExternalTrainingPlan, null, { fixedActivities }).map(item => [item.session.id, item.date]));
     return plan.sessions.flatMap((session): ExternalPlacementAssignment[] => {
         const date = impliedDate(plan, session);
         if (completed.has(session.id)) return [{ sessionId: session.id, date, status: 'completed' }];

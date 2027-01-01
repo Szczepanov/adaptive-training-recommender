@@ -63,6 +63,7 @@ import { ScheduleWindowsCard } from './schedule/ScheduleWindowsCard';
 import { PlanAuthorityBanner } from './PlanAuthorityBanner';
 import { PlacementOverlayRecoveryCard } from './PlacementOverlayRecoveryCard';
 import type { AuthorityBannerInput } from './planAuthorityBannerRule';
+import { RecoveryAction } from './RecoveryAction';
 import './PlanView.css';
 import type { CapabilityMaintenanceResult } from '../engine/capabilityMaintenance';
 import {
@@ -117,6 +118,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
   // a blank import surface. Offer replacement with a corrected revision rather than claiming
   // that the malformed stored plan itself will be opened for editing.
   const [planImportRepairOffered, setPlanImportRepairOffered] = useState<boolean>(false);
+  const [unreadablePlanId, setUnreadablePlanId] = useState<string | null>(null);
   const [wearableForecastBlock, setWearableForecastBlock] = useState<{
     message: string;
     canResync: boolean;
@@ -237,7 +239,11 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
         userId, today, PLAN_WEEK_DAYS, acts, { degradeInvalidPlacement: true },
       );
       if (weekState.status === 'INVALID' || weekState.status === 'UNAVAILABLE') {
-        if (weekState.status === 'INVALID') setPlanImportRepairOffered(true);
+        if (weekState.status === 'INVALID') {
+          setPlanImportRepairOffered(true);
+          const path = weekState.issues[0]?.documentPath.split('/') ?? [];
+          setUnreadablePlanId(path[2] === 'external_plans' && path[3] ? path[3] : null);
+        }
         setForecastUnavailable(
           weekState.status === 'UNAVAILABLE'
             ? 'Your active coach plan is temporarily unavailable. Check your connection and retry.'
@@ -673,6 +679,11 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
               <button type="button" className="plan-retry-btn" onClick={() => setShowImport(true)}>
                 📥 Import corrected plan
               </button>
+            )}
+            {planImportRepairOffered && unreadablePlanId && (
+              <RecoveryAction label="Remove unreadable plan" confirmLabel="Remove"
+                question="The app stops using this plan. Your logged training and any other plans stay. This cannot be undone here."
+                onConfirm={async () => { await externalPlanService.removePlan(userId, unreadablePlanId); await loadPlanData(); }} />
             )}
             <button type="button" className="plan-retry-btn" onClick={loadPlanData}>
               🔄 Retry

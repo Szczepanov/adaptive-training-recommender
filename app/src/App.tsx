@@ -83,8 +83,6 @@ function App() {
   const [planEpoch, setPlanEpoch] = useState(0);
   const [dailyShift] = useState(createDailyShift);
   const isSessionRunning = activeStructuredSession?.state === 'in_progress';
-  const isSessionRunningRef = useRef(false);
-  const shiftSkippedRef = useRef(false);
   // A coach's draft lives in memory only, so leaving its screen asks first.
   const isCoachDraftDirtyRef = useRef(false);
   const setCoachDraftDirty = useCallback((dirty: boolean) => { isCoachDraftDirtyRef.current = dirty; }, []);
@@ -102,12 +100,10 @@ function App() {
 
     let isCoached = false;
     try {
-      const applyShiftOutcome = (outcome: ShiftOutcome) => {
-        if (activeUserIdRef.current === requestUserId) setShiftOutcome(outcome);
+      const applyShiftOutcome = (outcome: ShiftOutcome | null) => {
+        if (outcome && activeUserIdRef.current === requestUserId) setShiftOutcome(outcome);
       };
       const runShift = async () => {
-        shiftSkippedRef.current = isSessionRunningRef.current;
-        if (isSessionRunningRef.current) return;
         applyShiftOutcome(await dailyShift.run(requestUserId, getLocalDateString(), late => {
           applyShiftOutcome(late);
           // Home already opened with the stored dates, so it has to read the plan again.
@@ -193,13 +189,11 @@ function App() {
   }, [userId, dailyShift]);
 
   useEffect(() => {
-    isSessionRunningRef.current = isSessionRunning;
     // A check that was due while a session ran happens as soon as it ends.
-    if (!isSessionRunning && shiftSkippedRef.current) {
-      shiftSkippedRef.current = false;
+    if (dailyShift.setSessionRunning(isSessionRunning)) {
       void loadDecisionInput().then(() => setPlanEpoch(current => current + 1));
     }
-  }, [isSessionRunning, loadDecisionInput]);
+  }, [isSessionRunning, dailyShift, loadDecisionInput]);
 
   /** The plan, or an answer about it, changed on this screen. */
   const reloadPlan = useCallback(async () => {
