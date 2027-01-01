@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StrengthSession } from '../../engine/models';
 import type { AthletePerformanceProfile } from '../../workouts/models';
 import { deriveOneRepMaxUpdatesForSession } from '../../workouts/oneRepMaxWriteback';
-import { applyEstimated1RmEdit, nextClearedIds } from './estimated1RmEdit';
+import { applyEstimated1RmEdit, isEstimated1RmInput, nextClearedIds } from './estimated1RmEdit';
 
 const NOW = '2027-01-01T10:00:00.000Z';
 const LIFT = 'conventional_deadlift';
@@ -76,11 +76,27 @@ describe('applyEstimated1RmEdit', () => {
     expect(profile).toEqual(derivedProfile());
   });
 
+  it.each(['0', '-5'])('returns the profile unchanged for %s, which is not a lift anyone made', value => {
+    const profile = derivedProfile();
+
+    expect(applyEstimated1RmEdit(profile, LIFT, value, NOW)).toBe(profile);
+  });
+
   it('returns the profile unchanged for a non-finite value', () => {
     const profile = derivedProfile();
 
     expect(applyEstimated1RmEdit(profile, LIFT, 'abc', NOW)).toBe(profile);
     expect(applyEstimated1RmEdit(profile, LIFT, 'Infinity', NOW)).toBe(profile);
+  });
+});
+
+describe('isEstimated1RmInput', () => {
+  it.each(['', '  ', '1', '142.5'])('accepts %j as a clear or a positive weight', value => {
+    expect(isEstimated1RmInput(value)).toBe(true);
+  });
+
+  it.each(['0', '-5', 'abc', 'Infinity'])('rejects %j', value => {
+    expect(isEstimated1RmInput(value)).toBe(false);
   });
 });
 

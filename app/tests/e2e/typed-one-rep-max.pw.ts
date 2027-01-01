@@ -49,6 +49,8 @@ test('a typed 1RM replaces an estimate, survives a reload and can be cleared aga
 
   await deadlift.fill('200');
   await expect(deadlift).toHaveValue('200');
+  await deadlift.fill('0');
+  await expect(deadlift).toHaveValue('200');
   await page.getByRole('button', { name: 'Keep this value for Front Squat e1RM' }).click();
   await expect(page.getByLabel('Front Squat e1RM (kg)', { exact: true })).toBeFocused();
   await save.click();

@@ -4,7 +4,7 @@ import { trainingIntentProfileService } from '../../services/trainingIntentProfi
 import { DEFAULT_TRAINING_INTENT_PROFILE } from '../../engine/evergreenStrategy';
 import type { UserPreferences, TrainingIntentProfile, TrainingPriority } from '../../engine/models';
 import { getErrorMessage } from '../../utils/errors';
-import { applyEstimated1RmEdit, nextClearedIds } from './estimated1RmEdit';
+import { applyEstimated1RmEdit, isEstimated1RmInput, nextClearedIds } from './estimated1RmEdit';
 
 export type TrainingIntentProfileDraft = Omit<TrainingIntentProfile, 'userId' | 'createdAt' | 'updatedAt'>;
 
@@ -219,7 +219,8 @@ export function usePreferences(userId: string) {
   }, []);
 
   const updateEstimated1Rm = useCallback((exerciseId: string, value: string) => {
-    if (!Number.isFinite(Number(value))) return;
+    // Before preferences load there is nothing to edit, so no clear or unsaved change is recorded.
+    if (!latestDraft.current.preferences || !isEstimated1RmInput(value)) return;
 
     clearedEstimated1RmIds.current = nextClearedIds(clearedEstimated1RmIds.current, exerciseId, value);
     const nowIso = new Date().toISOString();

@@ -23,6 +23,12 @@ function clearEstimated1Rm(profile: AthletePerformanceProfile, exerciseId: strin
   };
 }
 
+/** Blank clears the value; anything else must be a positive weight. */
+export function isEstimated1RmInput(value: string): boolean {
+  const kg = Number(value);
+  return value.trim() === '' || (Number.isFinite(kg) && kg > 0);
+}
+
 /** An athlete's 1RM edit (ADR-0021 D-1RMSRC). A typed value is `manual`, so session
  *  derivation will not replace it; clearing removes value and provenance. The profile-level
  *  `measuredAt` is left alone: it dates FTP and pace targets, which this edit did not measure. */
@@ -33,13 +39,12 @@ export function applyEstimated1RmEdit(
   nowIso: string,
 ): AthletePerformanceProfile {
   const current = profile ?? {};
+  if (!isEstimated1RmInput(value)) return current;
   if (value.trim() === '') {
     return clearEstimated1Rm(current, exerciseId);
   }
 
   const kg = Number(value);
-  if (!Number.isFinite(kg)) return current;
-
   return {
     ...current,
     estimated1RmKg: { ...current.estimated1RmKg, [exerciseId]: kg },
