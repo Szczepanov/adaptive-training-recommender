@@ -249,7 +249,8 @@ async function readAheadStart(athleteId: string, today: string, planId: string):
     const evidence = executionEvidence(executions, planId);
     if (ahead.some(active => active.placed.some(item => evidence.has(item.session.id)))) return { kind: 'started' };
     const slots = await Promise.all(ahead.map(active => openSessionSlots(athleteId, active, today)));
-    return { kind: 'free', slots: slots.flat() };
+    // Any start from now on is recorded today. One from an earlier day is history and blocks nothing.
+    return { kind: 'free', slots: slots.flat().filter(slot => slot.date === today) };
 }
 
 const planIdOf = (plan: unknown): string | null =>

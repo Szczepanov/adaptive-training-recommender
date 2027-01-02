@@ -565,6 +565,16 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
                 .toMatchObject({ kind: 'result', result: { status: 'AVAILABLE' } });
         });
 
+        it('a pasted version is not refused for a session moved ahead that was started on an earlier day', async () => {
+            const { athlete, early, sunday } = await movedAheadOnSaturday();
+            const { coach, importPastedPlan } = await editor();
+            wiring.db = athlete.db;
+            await athlete.start('a', early);
+            wiring.db = coach.db;
+            expect(await importPastedPlan(ATHLETE, sunday, { ...threeSessions(), revision: 2 }, MON, coach.coach('plan')))
+                .toMatchObject({ kind: 'result', result: { status: 'AVAILABLE' } });
+        });
+
         it('a pasted version is refused when the session moved ahead is started just before it commits', async () => {
             const { athlete, early, sunday } = await movedAheadOnSaturday();
             const { coach, importPastedPlan } = await editor();
