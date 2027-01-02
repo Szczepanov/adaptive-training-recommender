@@ -177,7 +177,9 @@
 }
 
 .brand-icon {
-  font-size: 1.25rem;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .brand-name {

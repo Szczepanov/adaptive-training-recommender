@@ -42,11 +42,11 @@ const dummyEntry: SessionEntry = {
 describe('sourceBadgeLabel', () => {
   it('formats structured-only, provider-only, combined, and unknown badges', () => {
     expect(sourceBadgeLabel(baseWorkout({ sourceBadge: { hasStructured: true, hasProvider: false, providers: [] } })))
-      .toBe('Adaptive Coach');
+      .toBe('Peakperf');
     expect(sourceBadgeLabel(baseWorkout({ sourceBadge: { hasStructured: false, hasProvider: true, providers: ['garmin'] } })))
       .toBe('Garmin');
     expect(sourceBadgeLabel(baseWorkout({ sourceBadge: { hasStructured: true, hasProvider: true, providers: ['garmin', 'polar'] } })))
-      .toBe('Adaptive Coach + Garmin, Polar');
+      .toBe('Peakperf + Garmin, Polar');
     expect(sourceBadgeLabel(baseWorkout()))
       .toBe('Unknown source');
   });

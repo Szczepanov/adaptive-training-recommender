@@ -217,10 +217,10 @@ export const OnboardingWizard = memo(function OnboardingWizard({ userId, onCompl
                 )}
                 {step === 1 && (
                     <div className="onboarding-step step-1">
-                        <span className="onboarding-kicker">Welcome to Adaptive Training</span>
-                        <h2 className="onboarding-title">Get your personalized daily recommendation in 15 seconds</h2>
+                        <span className="onboarding-kicker">Welcome to Peakperf</span>
+                        <h2 className="onboarding-title">Your training record, ready to plan from</h2>
                         <p className="onboarding-desc">
-                            We combine continuous overnight Garmin biometrics with smart adaptive periodization to recommend the exact right session every morning.
+                            Keep your workouts, recovery, and goals in one place. Export that record to an AI of your choice, then import the plan it writes and train from it here.
                         </p>
                         <div className="onboarding-action-row">
                             <button type="button" className="btn-primary btn-large" onClick={() => setStep(2)}>
@@ -319,7 +319,7 @@ export const OnboardingWizard = memo(function OnboardingWizard({ userId, onCompl
                         <div className="onboarding-action-row">
                             <button type="button" className="btn-secondary" onClick={() => setStep(2)} disabled={saving}>Back</button>
                             <button type="button" className="btn-primary btn-large" onClick={() => void handleFinish()} disabled={saving}>
-                                {saving ? 'Building Your Plan...' : 'Generate Today’s Recommendation →'}
+                                {saving ? 'Saving...' : 'Finish setup →'}
                             </button>
                             <button type="button" className="btn-secondary" onClick={handleSkip} disabled={saving}>Skip for now</button>
                         </div>

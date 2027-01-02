@@ -8,9 +8,9 @@ import type { PerformedRestDetail, PrescribedStepTarget } from '../training-occu
 
 export function sourceBadgeLabel(workout: CompletedWorkoutView): string {
   if (workout.sourceBadge.hasStructured && workout.sourceBadge.hasProvider) {
-    return `Adaptive Coach + ${workout.sourceBadge.providers.map(p => p[0]!.toUpperCase() + p.slice(1)).join(', ')}`;
+    return `Peakperf + ${workout.sourceBadge.providers.map(p => p[0]!.toUpperCase() + p.slice(1)).join(', ')}`;
   }
-  if (workout.sourceBadge.hasStructured) return 'Adaptive Coach';
+  if (workout.sourceBadge.hasStructured) return 'Peakperf';
   if (workout.sourceBadge.hasProvider) return workout.sourceBadge.providers.map(p => p[0]!.toUpperCase() + p.slice(1)).join(', ');
   return 'Unknown source';
 }

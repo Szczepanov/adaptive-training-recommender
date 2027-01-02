@@ -82,18 +82,18 @@ describe('CompletedWorkoutList', () => {
         expect(renderToStaticMarkup(<CompletedWorkoutList workouts={[]} />)).toContain('No workouts');
     });
 
-    it('renders a structured-only workout with the Adaptive Coach badge and step comparison', () => {
+    it('renders a structured-only workout with the Peakperf badge and step comparison', () => {
         const html = renderToStaticMarkup(<CompletedWorkoutList workouts={[structuredOnly]} />);
         expect(html).toContain('Heavy Squat Day');
-        expect(html).toContain('Adaptive Coach');
+        expect(html).toContain('Peakperf');
         expect(html).toContain('Back Squat');
-        expect(html).not.toContain('Adaptive Coach +');
+        expect(html).not.toContain('Peakperf +');
     });
 
     it('renders a matched workout once, with the combined source badge, and marks Garmin exercise sets as diagnostic-only', () => {
         const html = renderToStaticMarkup(<CompletedWorkoutList workouts={[matched]} />);
         expect(html.match(/activity-telemetry-card/g)?.length).toBe(1); // one card, not two
-        expect(html).toContain('Adaptive Coach + Garmin');
+        expect(html).toContain('Peakperf + Garmin');
         expect(html).toContain('Garmin-detected sets (diagnostic only)');
         expect(html).not.toContain('>Strength sets & reps<');
     });
