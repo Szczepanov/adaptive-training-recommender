@@ -9,6 +9,7 @@ import {
 } from './navigationGroups';
 import { getAuthInstance } from '../firebase';
 import { buildInfo } from '../buildInfo';
+import { BrandMark } from './BrandMark';
 import { GarminSyncBadge } from './GarminSyncBadge';
 import { clearAllAssessmentDrafts } from '../utils/assessmentDraftStorage';
 
@@ -85,8 +86,8 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleNavigate('home')}
             title="Go to Home Dashboard"
           >
-            <span className="brand-icon">⚡</span>
-            <span className="brand-name">Adaptive Coach</span>
+            <BrandMark />
+            <span className="brand-name">Peakperf</span>
           </button>
           {userId && <GarminSyncBadge userId={userId} date={date} onSynced={loadDecisionInput} />}
         </div>

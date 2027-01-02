@@ -351,7 +351,7 @@ export const LoginScreen: React.FC = () => {
           <p>
             {mode === 'sign-in'
               ? 'Sign in with your email and password.'
-              : 'Sign up to start your adaptive training journey.'}
+              : 'Sign up to start your training record.'}
           </p>
 
           <div className="form-group">

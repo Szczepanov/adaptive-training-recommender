@@ -291,7 +291,7 @@ goals.
 The wizard is:
 
 `Welcome` → `Focus` → `Equipment + sport access + exercise days` →
-`Generate Today's Recommendation`.
+`Finish setup`.
 
 Completion writes in deliberate order:
 

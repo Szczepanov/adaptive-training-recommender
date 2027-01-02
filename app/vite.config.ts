@@ -54,8 +54,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
-        name: 'Adaptive Coach',
-        short_name: 'Coach',
+        name: 'Peakperf',
+        short_name: 'Peakperf',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',
