@@ -488,6 +488,42 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
         });
 
+        async function movedAheadThenStarted() {
+            const athlete = await athleteWith(threeSessions(), false);
+            await grantCoach();
+            const early = plus(MON, -2);
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1,
+                assignments: [{ sessionId: 'a', date: early, status: 'moved', movedFrom: MON }] });
+            const publishing = await editor();
+            const opened = await publishing.openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            wiring.db = athlete.db;
+            await athlete.start('a', early);
+            wiring.db = publishing.coach.db;
+            return { athlete, early, draft: opened.draft, ...publishing };
+        }
+
+        it('does not replace a session moved ahead that was started after the draft opened', async () => {
+            const { athlete, early, draft, coach, publishPlan } = await movedAheadThenStarted();
+            // The coach removed the session that the athlete has meanwhile started.
+            const edited = { ...draft, plan: { ...draft.plan, sessions: draft.plan.sessions.filter(session => session.id !== 'a') } };
+            const refused = await publishPlan(ATHLETE, early, edited, coach.coach('plan'));
+            if (refused.kind !== 'started') throw new Error(refused.kind);
+            expect(refused.draft.effectiveFrom >= draft.effectiveFrom).toBe(true);
+            expect([...refused.draft.locked]).toContain('a');
+            expect(refused.draft.plan.sessions.map(session => session.id)).toContain('a');
+            expect(await publishPlan(ATHLETE, early, refused.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            wiring.db = athlete.db;
+            expect((await athlete.dates(early)).a).toBe(early);
+        });
+
+        it('a pasted plan taking effect later does not replace a started session moved ahead', async () => {
+            const { early, coach } = await movedAheadThenStarted();
+            const { importPastedPlan } = await import('../coaching/planPublishing');
+            const pasted = { ...threeSessions(), revision: 2 };
+            expect(await importPastedPlan(ATHLETE, early, pasted, MON, coach.coach('plan'))).toEqual({ kind: 'ahead_started' });
+        });
+
         it('a stale screen cannot start a session that a new version has replaced', async () => {
             const athlete = await athleteWith(threeSessions());
             await grantCoach();

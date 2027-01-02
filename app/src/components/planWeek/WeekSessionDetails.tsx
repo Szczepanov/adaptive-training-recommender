@@ -3,7 +3,7 @@ import { externalSessionDisplayPrescription } from '../../engine/externalSession
 import type { ExternalPrescriptionStep } from '../../engine/models';
 import { stepTiming } from '../externalPrescriptionUtils';
 import { WorkoutExportMenu } from '../WorkoutExportMenu';
-import { detailsId } from './weekLabels';
+import { detailsId, sessionKey } from './weekLabels';
 
 /** The authored workout, shown at full width below the week. */
 export function WeekSessionDetails({ userId, item }: { userId: string; item: PlacedSession }) {
@@ -11,7 +11,7 @@ export function WeekSessionDetails({ userId, item }: { userId: string; item: Pla
     const prescription = externalSessionDisplayPrescription(session);
     const steps: ExternalPrescriptionStep[] = prescription.steps ?? [];
     return (
-        <section id={detailsId(session.id)} className="external-week-details" aria-label={`Workout details for ${session.title}`}>
+        <section id={detailsId(sessionKey(item))} className="external-week-details" aria-label={`Workout details for ${session.title}`}>
             <div className="external-week-details-header">
                 <h4>{session.title} · {date}</h4>
                 <WorkoutExportMenu userId={userId} date={date} title={session.title}

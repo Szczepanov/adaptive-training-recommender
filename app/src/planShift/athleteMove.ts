@@ -110,7 +110,12 @@ function assignmentsFor(source: ActiveExternalPlan, moved: DayOrderedSession, mo
         const isStale = existing.get(item.session.id)?.dayOrder !== undefined;
         return isMoved || isStale ? [withoutOrder(base)] : [];
     });
-    const byId = new Map(changed.map(item => [item.sessionId, item]));
+    // The day it leaves keeps a chosen order only while that still differs from the usual one.
+    const remaining = isDateChange ? sessionsOnDay(source, move.fromDate).filter(item => item.session.id !== moved.session.id) : [];
+    const isUsual = [...remaining].sort(compareDefaultOrder).every((item, index) => item === remaining[index]);
+    const released = isUsual ? remaining.filter(item => existing.get(item.session.id)?.dayOrder !== undefined)
+        .map(item => withoutOrder(current(item))) : [];
+    const byId = new Map([...changed, ...released].map(item => [item.sessionId, item]));
     return [...existing.values()].map(item => byId.get(item.sessionId) ?? item)
         .concat(changed.filter(item => !existing.has(item.sessionId)));
 }

@@ -82,3 +82,19 @@ describe('a session moved ahead of the plan start', () => {
         expect(await governing(covered.service, '2027-01-02')).toBe('current-block');
     });
 });
+
+describe('a read failure among plans holding a date ahead of their start', () => {
+    const older = () => upcoming({ plan: plan('older-block', '2027-01-04'), importedAt: '2026-12-01T08:00:00Z',
+        overlay: moved('older-block', '2027-01-02') });
+
+    it('is returned when the unread plan would have taken precedence', async () => {
+        const { service } = await serviceFor([older(), upcoming({ overlay: 'invalid' })]);
+        expect(await governing(service, '2027-01-02')).toBe('INVALID');
+    });
+
+    it('does not matter when the unread plan would have lost', async () => {
+        const { service } = await serviceFor([upcoming(), older()].map(item =>
+            item.plan.planId === 'older-block' ? { ...item, overlay: 'invalid' as const } : item));
+        expect(await governing(service, '2027-01-02')).toBe('next-block');
+    });
+});

@@ -29,6 +29,16 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         current.current = next;
         setDrag(next);
     };
+    const lastPoint = useRef<{ x: number; y: number } | null>(null);
+    /** Recomputes the target and its preview under the last pointer position. */
+    const retarget = () => {
+        const state = current.current;
+        const point = lastPoint.current;
+        if (!moves || !state || !point) return;
+        const target = dropTargetAt(point.x, point.y, { sessionId: state.sessionId, date: state.fromDate });
+        const plan = target ? moves.preview({ sessionId: state.sessionId, fromDate: state.fromDate, toDate: target.date, position: target.position }) : null;
+        update({ ...state, target, plan });
+    };
 
     const isDragging = drag !== null;
     useEffect(() => {
@@ -38,24 +48,28 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
             current.current = null;
             setDrag(null);
         };
+        // The week can move under a still pointer; capture also hears nested scrollers.
         document.addEventListener('keydown', cancelOnEscape);
-        return () => document.removeEventListener('keydown', cancelOnEscape);
-    }, [isDragging]);
+        window.addEventListener('scroll', retarget, true);
+        return () => {
+            document.removeEventListener('keydown', cancelOnEscape);
+            window.removeEventListener('scroll', retarget, true);
+        };
+    });
 
     const handleProps = (item: DayOrderedSession) => ({
         onPointerDown: (event: PointerEvent<HTMLElement>) => {
             if (!moves || event.button !== 0) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
+            lastPoint.current = null;
             update({ sessionId: item.session.id, fromDate: item.date, target: null, plan: null });
         },
         onPointerMove: (event: PointerEvent<HTMLElement>) => {
-            const state = current.current;
-            if (!moves || !state) return;
+            if (!moves || !current.current) return;
+            lastPoint.current = { x: event.clientX, y: event.clientY };
             scrollNearEdge(event.clientY);
-            const target = dropTargetAt(event.clientX, event.clientY, state.sessionId);
-            const plan = target ? moves.preview({ sessionId: state.sessionId, fromDate: state.fromDate, toDate: target.date, position: target.position }) : null;
-            update({ ...state, target, plan });
+            retarget();
         },
         onPointerUp: () => {
             const state = current.current;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type HTMLAttributes } from 'react';
 import { occupiesDate, type PlacedSession } from '../../engine/externalPlacement';
 import type { DayOrderedSession } from '../../planShift/dayOrder';
-import { longDayLabel, detailsId } from './weekLabels';
+import { longDayLabel, detailsId, sessionKey } from './weekLabels';
 
 const STATUS_LABEL: Record<PlacedSession['status'], string> = {
     planned: 'Planned', moved: 'Moved', completed: 'Done', dropped: 'Dropped', superseded: 'Superseded',
@@ -19,7 +19,8 @@ export interface SessionCardProps {
     /** Clinical escalation: identity and status only, no controls. */
     isLocked: boolean;
     isExpanded: boolean;
-    onToggleDetails: (sessionId: string) => void;
+    /** `sessionKey` of the card. */
+    onToggleDetails: (key: string) => void;
     onReschedule: (sessionId: string, date: string) => void;
     /** Present only for a session the athlete may move. */
     move?: { onOpen: (item: DayOrderedSession) => void; handleProps: HTMLAttributes<HTMLSpanElement> };
@@ -31,10 +32,11 @@ export interface SessionCardProps {
 
 export function WeekSessionCard({ item, index, count, today, isLocked, isExpanded, onToggleDetails, onReschedule, move,
     isDragged, isDropBefore, shouldFocus, onFocused }: SessionCardProps) {
-    const moveButton = useRef<HTMLButtonElement>(null);
+    const actions = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (!shouldFocus) return;
-        moveButton.current?.focus();
+        // The Move button is first; a session that can no longer move leaves the next control.
+        actions.current?.querySelector('button')?.focus();
         onFocused?.();
     }, [shouldFocus, onFocused]);
     const { session, date, status } = item;
@@ -65,9 +67,9 @@ export function WeekSessionCard({ item, index, count, today, isLocked, isExpande
                     {authoredWindow && <span className="external-week-meta">{authoredWindow.startLocal}–{authoredWindow.endLocal}</span>}
                 </div>
                 {!isLocked && (
-                    <div className="external-week-session-actions">
+                    <div ref={actions} className="external-week-session-actions">
                         {move && (
-                            <button ref={moveButton} type="button" className="external-week-move-btn"
+                            <button type="button" className="external-week-move-btn"
                                 aria-label={`Move ${session.title}`} onClick={() => move.onOpen(item)}>
                                 Move
                             </button>
@@ -75,9 +77,9 @@ export function WeekSessionCard({ item, index, count, today, isLocked, isExpande
                         <button
                             type="button"
                             className="external-week-view-btn"
-                            onClick={() => onToggleDetails(session.id)}
+                            onClick={() => onToggleDetails(sessionKey(item))}
                             aria-expanded={isExpanded}
-                            aria-controls={isExpanded ? detailsId(session.id) : undefined}
+                            aria-controls={isExpanded ? detailsId(sessionKey(item)) : undefined}
                         >
                             {isExpanded ? 'Hide workout' : 'View workout'}
                         </button>

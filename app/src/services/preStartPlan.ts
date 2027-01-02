@@ -59,13 +59,21 @@ async function candidateFor(latest: ExternalPlanHeader, request: PreStartRequest
     };
 }
 
-/** The most recently imported plan holding the date, a read failure, or null when none does. */
+/** Negative when `left` wins a date both hold: the later import, then the plan id. */
+const precedence = (left: ExternalPlanHeader, right: ExternalPlanHeader): number =>
+    right.importedAt.localeCompare(left.importedAt) || right.planId.localeCompare(left.planId);
+
+/**
+ * The most recently imported plan holding the date, or null when none does. A plan that could not
+ * be read and would have won is returned as its failure; one that would have lost is ignored.
+ */
 export async function resolvePreStartPlan(headers: readonly ExternalPlanHeader[], request: PreStartRequest,
     reads: PreStartReads): Promise<ActiveExternalPlan | Failure | null> {
-    const results = await Promise.all(headers.filter(header => isPreStartDate(firstDayOf(header), request.date))
-        .map(header => candidateFor(header, request, reads)));
-    const found = results.filter((item): item is ActiveExternalPlan => item !== null && !('status' in item))
-        .sort((left, right) => right.header.importedAt.localeCompare(left.header.importedAt)
-            || right.header.planId.localeCompare(left.header.planId));
-    return found[0] ?? results.find((item): item is Failure => item !== null && 'status' in item) ?? null;
+    const holding = headers.filter(header => isPreStartDate(firstDayOf(header), request.date));
+    const results = await Promise.all(holding.map(header => candidateFor(header, request, reads)));
+    const [found] = results.flatMap(item => item && !('status' in item) ? [item] : [])
+        .sort((left, right) => precedence(left.header, right.header));
+    const blocking = results.find((item, index): item is Failure => item !== null && 'status' in item
+        && (!found || precedence(holding[index], found.header) < 0));
+    return blocking ?? found ?? null;
 }

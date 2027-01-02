@@ -10,6 +10,7 @@ import { MissedSessionPanel } from './planWeek/MissedSessionPanel';
 import { MoveSessionDialog } from './planWeek/MoveSessionDialog';
 import type { WeekMoves } from './planWeek/types';
 import { WeekMatrix } from './planWeek/WeekMatrix';
+import { sessionKey } from './planWeek/weekLabels';
 import { WeekSessionDetails } from './planWeek/WeekSessionDetails';
 import './ExternalPlanWeek.css';
 
@@ -74,11 +75,11 @@ export function ExternalPlanWeek({
     const inWeek = placed.filter(item => item.date >= days[0] && item.date <= days[6]);
     const weekFindings = (critique?.findings ?? []).filter(finding => finding.date === null);
 
-    const toggleDetails = (sessionId: string) => {
+    const toggleDetails = (key: string) => {
         if (clinicalEscalationRequired) return;
-        setExpandedIds(previous => previous.has(sessionId)
-            ? new Set([...previous].filter(id => id !== sessionId))
-            : new Set([...previous, sessionId]));
+        setExpandedIds(previous => previous.has(key)
+            ? new Set([...previous].filter(other => other !== key))
+            : new Set([...previous, key]));
     };
 
     const freeDates = (missedDate: string): string[] => {
@@ -167,8 +168,8 @@ export function ExternalPlanWeek({
                 onOpenMove={setMovingItem}
             />
 
-            {!clinicalEscalationRequired && inWeek.filter(item => expandedIds.has(item.session.id)).map(item => (
-                <WeekSessionDetails key={item.session.id} userId={userId} item={item} />
+            {!clinicalEscalationRequired && inWeek.filter(item => expandedIds.has(sessionKey(item))).map(item => (
+                <WeekSessionDetails key={sessionKey(item)} userId={userId} item={item} />
             ))}
 
             {weekFindings.length > 0 && (

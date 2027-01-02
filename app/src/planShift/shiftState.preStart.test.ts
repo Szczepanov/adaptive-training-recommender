@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { activePlan, MONDAY, SATURDAY } from './athleteMove.testSupport';
 
 const mocks = vi.hoisted(() => ({ activeOn: vi.fn(), range: vi.fn(), executions: vi.fn(), header: vi.fn(),
-    activations: vi.fn(), revision: vi.fn() }));
+    activations: vi.fn() }));
 vi.mock('../services/activeExternalPlanService', async importOriginal => ({
     ...await importOriginal<typeof import('../services/activeExternalPlanService')>(),
     activeExternalPlanService: { getActivePlanState: mocks.activeOn, getActivePlanStatesInRange: mocks.range },
@@ -11,7 +11,6 @@ vi.mock('../services/externalPlanService', () => ({ externalPlanService: {
     listPlanIds: vi.fn(async () => ({ status: 'AVAILABLE', data: ['synthetic-block'] })),
     getHeaderState: mocks.header,
     getActivationState: mocks.activations,
-    getRevisionState: mocks.revision,
     getPlacementMeta: vi.fn(async () => null),
 } }));
 vi.mock('../services/fixedActivityService', () => ({ fixedActivityService: {
@@ -34,7 +33,6 @@ beforeEach(() => {
     mocks.range.mockResolvedValue([available]);
     mocks.executions.mockResolvedValue([]);
     mocks.activations.mockResolvedValue({ status: 'AVAILABLE', data: [{ revision: 1, effectiveFrom: '2027-01-04' }] });
-    mocks.revision.mockResolvedValue({ status: 'AVAILABLE', data: source.plan });
 });
 
 describe('shift state for a session moved ahead of the plan start', () => {
@@ -65,7 +63,9 @@ function secondRevision(startDate: string, effectiveFrom: string, assignment: { 
 
 async function readFor(active: ReturnType<typeof secondRevision>, today: string, firstFrom: string) {
     mocks.header.mockResolvedValue({ status: 'AVAILABLE', data: active.header });
-    mocks.activeOn.mockResolvedValue({ status: 'AVAILABLE', data: active });
+    // Dates before this revision's first day that revision 1 covers are still revision 1's.
+    mocks.activeOn.mockImplementation(async (_user: string, date: string) => ({ status: 'AVAILABLE',
+        data: date >= firstFrom && date < (active.header.supersededFrom ?? '') ? source : active }));
     mocks.activations.mockResolvedValue({ status: 'AVAILABLE', data: [
         { revision: 1, effectiveFrom: firstFrom }, { revision: 2, effectiveFrom: active.header.supersededFrom }] });
     const read = await readShiftState('athlete-a', today, { askAboutActivities: false });

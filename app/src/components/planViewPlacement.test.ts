@@ -9,6 +9,7 @@ vi.mock('../services/activeExternalPlanService', async importOriginal => ({
     activeExternalPlanService: { getActivePlanState: mocks.activeOn },
 }));
 
+import { resolvePlacement } from '../engine/externalPlacement';
 import { refuseTargetDate } from '../planShift/athleteMove';
 import { activePlan, context, MONDAY, SATURDAY } from '../planShift/athleteMove.testSupport';
 import type { ActiveExternalPlan } from '../services/activeExternalPlanService';
@@ -35,11 +36,14 @@ describe('an ungoverned day between a republished start date and its effective d
     });
 
     it('lets a replacement proposal use it', async () => {
-        const source = republished();
+        const friday = activePlan([{ id: 'a', day: 'friday', week: 1 }]);
+        const plan = { ...friday.plan, startDate: '2026-12-28' };
+        const source: ActiveExternalPlan = { ...friday, plan, placed: resolvePlacement(plan, null),
+            header: { ...friday.header, startDate: '2026-12-28', supersededFrom: MONDAY } };
         mocks.activeOn.mockResolvedValue({ status: 'MISSING' });
-        const proposal = await proposeGovernedReplacement({ userId: 'athlete-a', source, sessionId: 'a', missedDate: MONDAY,
+        const proposal = await proposeGovernedReplacement({ userId: 'athlete-a', source, sessionId: 'a', missedDate: '2027-01-01',
             today: SATURDAY, week: ungoverned, fixedActivities: [] });
-        expect(proposal.rationale).not.toContain('another imported plan');
+        expect(proposal).toMatchObject({ outcome: 'rescheduled', date: SATURDAY });
     });
 });
 

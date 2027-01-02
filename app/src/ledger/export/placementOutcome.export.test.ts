@@ -192,4 +192,20 @@ describe('placement outcome in the ledger export (Phase 3)', () => {
         }));
         expect(result.past.value).toBe('unknown');
     });
+
+    it('takes the date a session left from where it was, not from an old from-date', () => {
+        const at = (date: string, movedFrom?: string) => movedFrom
+            ? { sessionId: 's', date, status: 'moved' as const, movedFrom } : { sessionId: 's', date, status: 'planned' as const };
+        const change = (changedOn: string, previous: ReturnType<typeof at>, next: ReturnType<typeof at>) =>
+            ({ userId: 'u', planId: 'plan-1', revision: 2, changedOn, recordedAt: `${changedOn}T08:00:00Z`, successors: {},
+                previous: [previous], assignments: [next] });
+        // Moved ahead from the 18th, shifted to the 20th, then that shift was undone on the 19th.
+        const records = withPlacements([at('2026-11-16', '2026-11-18')], { placementHistory: [
+            change('2026-11-15', at('2026-11-18'), at('2026-11-16', '2026-11-18')),
+            change('2026-11-17', at('2026-11-16', '2026-11-18'), at('2026-11-20', '2026-11-16')),
+            change('2026-11-19', at('2026-11-20', '2026-11-16'), at('2026-11-16', '2026-11-18')),
+        ] });
+        const built = buildLedgerExport(fullInput({ records, window: { startDate: '2026-11-07', endDate: '2026-11-17' } }));
+        expect(built.coachingHistory.placements.items[0].fields.outcome.value).toBe('missed');
+    });
 });

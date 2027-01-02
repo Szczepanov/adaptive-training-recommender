@@ -112,3 +112,14 @@ describe('planAthleteMove', () => {
         for (const bad of [0, 1.5, '1', 10000]) expect(placement(bad).isValid).toBe(false);
     });
 });
+
+describe('the order of the day a session leaves', () => {
+    it('is forgotten when the rest is back in its usual order', () => {
+        const source = activePlan([{ id: 'a', day: 'wednesday' }, { id: 'b', day: 'wednesday' }, { id: 'c', day: 'wednesday' }],
+            { assignments: [['a', 2], ['b', 3], ['c', 1]].map(([sessionId, dayOrder]) =>
+                ({ sessionId: sessionId as string, date: '2027-01-06', status: 'planned' as const, dayOrder: dayOrder as number })) });
+        const assignments = saved(planAthleteMove(source, move('c', '2027-01-06', '2027-01-07'), context(source)));
+        expect(assignments.filter(item => item.sessionId !== 'c')).toEqual(
+            ['a', 'b'].map(sessionId => ({ sessionId, date: '2027-01-06', status: 'planned' })));
+    });
+});

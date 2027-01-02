@@ -20,7 +20,9 @@ there. Several sessions on one day had no order the athlete could change.
    of the plan that governs the session (`usePlanMoves`). Rest days, days with an open fixed
    activity and days governed by another plan or revision are refused. A day may not receive a
    fourth open session through a move. A dependent intraday session may not come before its
-   prerequisite. A started session is refused by `movedSessionGuard` in the save transaction.
+   prerequisite. A save that takes a started session off today or an earlier date, or changes its
+   place within today, is refused by `movedSessionGuard` in the save transaction. When the last
+   sessions left on a day are in their usual order again, their `dayOrder` is dropped.
 2. **The order of a day is an optional overlay field, `dayOrder`.** Display order is `dayOrder`, else
    authored `intraday.order`, else the plan's session order (`compareDaySessions`), on every screen
    that lists a day. It is a display choice only: recovery, adjudication, launch gating and the
@@ -31,17 +33,22 @@ there. Several sessions on one day had no order the athlete could change.
 4. **Moves ahead of a start govern as a fallback** (`preStartPlan.ts`). Only when no plan otherwise
    governs date D, a plan governs D if D is within the six days before the first day of its newest
    revision and that revision's overlay puts a session exactly on D. The first day is the later of
-   the start date and the effective date. Overlays outside that window are not read.
+   the start date and the effective date. Overlays outside that window are not read. When several plans hold D, the
+   latest import wins, and a failed read of one that would have won is reported, not skipped.
 5. **A republished plan keeps such dates.** `rebasePlan` moves the start back by whole weeks and
    renumbers every week-relative field, so absolute dates do not change. Publishing stores an
    assignment for each moved-ahead session, and keeps chosen day order where it still differs from
-   the default.
+   the default. A moved-ahead session shown today or earlier that was started is not replaced,
+   whenever the new version takes effect: the coach's draft keeps it as it was for a retry. A
+   pasted plan that would replace one started today is refused.
 
 ## Consequences
 
 * A session moved ahead and then not done still counts as missed, and the automatic shift moves it,
-  also after a republish. A date an earlier revision governed is that revision's past instead.
+  also after a republish. A date another revision or plan governs is theirs instead.
 * A start from a revision that has been replaced is refused on a moved-ahead date.
 * The coaching history does not treat a date a session left before it arrived as a possible attempt.
-* Publishing a new version by pasting JSON does not carry day order or moves over, as before.
+* Publishing a new version by pasting JSON does not carry day order or moves over, as before. Its start check looks at
+  today only: a moved-ahead session started on an earlier day keeps its execution record but is no
+  longer shown by the pasted plan.
 * The engine stays frozen. No policy version change.

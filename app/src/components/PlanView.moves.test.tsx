@@ -108,6 +108,23 @@ describe('PlanView athlete moves before a plan starts', () => {
         expect(readExecutions).toHaveBeenCalled();
     });
 
+    it('says that moving a session of a later plan with unreadable moves replaces them', async () => {
+        mocks.week.mockImplementation(async () => governedPlanDays(SATURDAY, Array.from({ length: 7 }, (_, offset) =>
+            offset < 2 ? { status: 'MISSING' as const }
+                : { status: 'AVAILABLE' as const, data: { ...upcoming, placementOverlayInvalid: true as const }, revision: 'r' })));
+        await mount();
+        const text = render().filter(element => element.props.className === 'external-week-error').map(element => element.props.children).join('');
+        expect(text).toContain('Moving one of those sessions replaces the earlier saved moves for good.');
+    });
+
+    it('reports an ordinary failure to the caller and leaves focus where it is', async () => {
+        const moves = await mount();
+        mocks.save.mockRejectedValueOnce(new Error('offline'));
+        await expect(moves.commit(toToday)).resolves.toContain('could not be saved');
+        expect((week().props.moves as WeekMoves).focusSessionId).toBeNull();
+        await expect((week().props.moves as WeekMoves).commit(toToday)).resolves.toBeNull();
+    });
+
     it('ignores a second move while one is being saved', async () => {
         const moves = await mount();
         await Promise.all([moves.commit(toToday), moves.commit(toToday)]);

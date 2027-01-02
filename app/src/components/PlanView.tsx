@@ -9,7 +9,7 @@ import {
   type ActiveExternalPlan,
   type GovernedPlanDay,
 } from '../services/activeExternalPlanService';
-import { PlacementChangedError, SessionStartedError } from '../planShift/errors';
+import { PlacementChangedError, SessionStartedError, placementFailureMessage } from '../planShift/errors';
 import { usePlanMoves } from './usePlanMoves';
 import {
   chosenDateAssignments, confirmedAssignments, datesClosedTo, proposeGovernedReplacement, readStartedKeys, savePlanPlacement,
@@ -476,14 +476,12 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
           // The automatic shift, a coach or a start on another device came in since this screen loaded.
           await loadPlanData();
           onPlanChanged?.();
-          setWriteError(err instanceof SessionStartedError
-            ? 'That session has already been started, so it stays where it is.'
-            : 'Your plan just changed. Check the new dates and try again.');
+          setWriteError(placementFailureMessage(err));
           throw err;
         }
         console.error('Failed to save external plan placement:', err);
         // A caller with its own error surface (the overlay reset card) reports the failure once.
-        if (reportError) setWriteError('That change could not be saved. Check your connection and try again.');
+        if (reportError) setWriteError(placementFailureMessage(err));
         throw err;
       }
       await loadPlanData();
@@ -680,7 +678,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
           )}
           {laterPlanOverlayInvalid && (
             <p className="external-week-error" role="status">
-              Saved moves for a plan later this week could not be read, so its sessions show at the dates the plan itself sets.
+              Saved moves for a plan later this week could not be read, so its sessions show at the dates the plan itself sets. Moving one of those sessions replaces the earlier saved moves for good.
             </p>
           )}
           <ExternalPlanWeek

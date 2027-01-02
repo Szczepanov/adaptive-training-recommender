@@ -6,7 +6,7 @@
 import type { Transaction } from 'firebase/firestore';
 import type { CoachWriteContext } from '../coaching/coachWrite';
 import { coachingSettingsService, effectiveCoachingSettings } from '../coaching/coachingSettingsService';
-import { resolvePlacement } from '../engine/externalPlacement';
+import { occupiesDate, resolvePlacement } from '../engine/externalPlacement';
 import type { ExternalPlacementAssignment, ExternalTrainingPlan, ExternalWeekday } from '../engine/models';
 import { getDb } from '../firebase';
 import type { PlacementEvent } from '../ledger/placementHistory';
@@ -15,6 +15,7 @@ import { externalPlanService, type PlacementSaveOptions } from '../services/exte
 import { deterministicExternalPlanOccurrenceId, sessionOccurrenceService } from '../services/sessionOccurrenceService';
 import { isExternalPlanOccurrence } from '../sessions/models';
 import { getDayDiff } from '../utils/localDate';
+import { annotateDayOrder, sortDaySessions, type DayOrderedSession } from './dayOrder';
 import { PlacementChangedError, SessionStartedError } from './errors';
 import { replaySetBy, type PlacementMeta } from './placementMeta';
 import { LONG_GAP_DAYS, type ShiftPauseReason } from './planShift';
@@ -65,19 +66,39 @@ export function openSessionSlots(userId: string, active: ActiveExternalPlan, tod
 }
 
 /**
- * Refuses a save that takes a started session off today or an earlier date. The new dates are
+ * Today's open sessions whose place in the day a change alters: one of them swaps with another,
+ * or something is put ahead of it. Sessions leaving the day do not count as a move of the rest.
+ */
+function reorderedToday(before: readonly DayOrderedSession[], after: readonly DayOrderedSession[], today: string) {
+    const dayOf = (items: readonly DayOrderedSession[]) =>
+        sortDaySessions(items.filter(item => item.date === today && occupiesDate(item.status)));
+    const [was, will] = [dayOf(before), dayOf(after)];
+    const staying = new Set(will.map(item => item.session.id));
+    return was.filter((item, index) => {
+        const position = will.findIndex(other => other.session.id === item.session.id);
+        if (position < 0 || (item.status !== 'planned' && item.status !== 'moved')) return false;
+        const ahead = new Set(was.slice(0, index).map(other => other.session.id).filter(id => staying.has(id)));
+        const aheadNow = will.slice(0, position).map(other => other.session.id);
+        return aheadNow.length !== ahead.size || aheadNow.some(id => !ahead.has(id));
+    });
+}
+
+/**
+ * Refuses a save that takes a started session off today or an earlier date, or moves it within today. The new dates are
  * resolved as the plan will show them, because an undo also releases sessions without an entry.
  */
 export async function movedSessionGuard(userId: string, active: ActiveExternalPlan, today: string,
     next: readonly ExternalPlacementAssignment[]): Promise<(transaction: Transaction) => Promise<void>> {
     const overlay = { userId, planId: active.plan.planId, revision: active.plan.revision, assignments: [...next], updatedAt: '' };
-    const after = new Map(resolvePlacement(active.plan as ExternalTrainingPlan, overlay).map(item => [item.session.id, item]));
+    const placed = annotateDayOrder(resolvePlacement(active.plan as ExternalTrainingPlan, overlay), active.plan, overlay);
+    const after = new Map(placed.map(item => [item.session.id, item]));
     const leaving = active.placed.filter(item => {
         const target = after.get(item.session.id);
         return item.date <= today && (item.status === 'planned' || item.status === 'moved')
             && (target?.date !== item.date || target.status === 'dropped');
-    }).map(item => ({ sessionId: item.session.id, date: item.date }));
-    const slots = await startSlots(userId, active, today, leaving);
+    });
+    const affected = [...new Set([...leaving, ...reorderedToday(active.placed, placed, today)])];
+    const slots = await startSlots(userId, active, today, affected.map(item => ({ sessionId: item.session.id, date: item.date })));
     return transaction => assertNotStarted(transaction, getDb(), userId, slots);
 }
 

@@ -181,7 +181,7 @@ export function indexPlans(
     const isPlacedOn = (revision: DEvalRawPlanRevision, date: string): boolean => {
         const key = revisionKey(revision.planId, revision.revision);
         const assignments = snapshotOverlayOnDate(eventsByRev.get(key) ?? [], allEventsByRev.has(key),
-            historyBeforeCutoffByRev.get(key) ?? null, overlaysByRev.get(key), asOfDate);
+            historyBeforeCutoffByRev.get(key) ?? null, overlaysByRev.get(key), date);
         return assignments?.some(item => item.date === date && item.status !== 'dropped' && item.status !== 'superseded') ?? false;
     };
     const governingOn = createPlanGovernance(verifiedRevMap.values(), asOfMs, isPlacedOn);

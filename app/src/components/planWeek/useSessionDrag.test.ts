@@ -29,15 +29,20 @@ const root = (found: ReturnType<typeof day> | null) =>
 
 describe('dropTargetAt', () => {
     const cards = [card('x', 0), card('dragged', 50), card('y', 100)];
+    const dragged = { sessionId: 'dragged', date: 'd' };
 
     it('counts the cards above the pointer, ignoring the dragged one', () => {
-        expect(dropTargetAt(0, 5, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 0 });
-        expect(dropTargetAt(0, 60, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 1 });
-        expect(dropTargetAt(0, 130, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 2 });
+        expect(dropTargetAt(0, 5, dragged, root(day('d', cards)))).toEqual({ date: 'd', position: 0 });
+        expect(dropTargetAt(0, 60, dragged, root(day('d', cards)))).toEqual({ date: 'd', position: 1 });
+        expect(dropTargetAt(0, 130, dragged, root(day('d', cards)))).toEqual({ date: 'd', position: 2 });
+    });
+
+    it('does not ignore a card of another day that shares the dragged id', () => {
+        expect(dropTargetAt(0, 60, { sessionId: 'x', date: 'elsewhere' }, root(day('d', [card('x', 0)])))).toEqual({ date: 'd', position: 1 });
     });
 
     it('finds no target outside a day', () => {
-        expect(dropTargetAt(0, 0, 'dragged', root(null))).toBeNull();
+        expect(dropTargetAt(0, 0, dragged, root(null))).toBeNull();
     });
 });
 
@@ -53,7 +58,8 @@ describe('useSessionDrag', () => {
         mocks.slots = [];
         plan = { kind: 'save', assignments: [] };
         vi.clearAllMocks();
-        vi.stubGlobal('window', { innerHeight: 800, scrollBy: vi.fn() });
+        vi.stubGlobal('window', { innerHeight: 800, scrollBy: vi.fn(), removeEventListener: vi.fn(),
+            addEventListener: (type: string, listener: () => void) => keyListeners.set(type, listener) });
         vi.stubGlobal('document', {
             ...root(day(SATURDAY, [])),
             addEventListener: (type: string, listener: (event: { key: string }) => void) => keyListeners.set(type, listener),
@@ -71,6 +77,18 @@ describe('useSessionDrag', () => {
         { button: 0, pointerId: 1, preventDefault: vi.fn(), currentTarget: { setPointerCapture: vi.fn() } } as never);
     const over = () => Render().handleProps(item).onPointerMove({ clientX: 10, clientY: 300 } as never);
     const up = () => Render().handleProps(item).onPointerUp();
+
+    it('retargets when the page scrolls under a still pointer, and saves the previewed day', () => {
+        down();
+        over();
+        Render();
+        mocks.effects.forEach(effect => effect());
+        document.elementFromPoint = root(day(MONDAY, [])).elementFromPoint;
+        (keyListeners.get('scroll') as unknown as () => void)();
+        expect(Render().drag?.target?.date).toBe(MONDAY);
+        up();
+        expect(commit).toHaveBeenCalledWith({ sessionId: 'a', fromDate: MONDAY, toDate: MONDAY, position: 0 });
+    });
 
     it('saves the drop the pointer ends on', () => {
         down();

@@ -101,8 +101,10 @@ function neverReachedDates(row: FlatAssignment, records: LedgerExportRecords, as
     for (const event of asOfEvents(row, records, asOfDate)) {
         const item = event.assignments.find(assignment => assignment.sessionId === row.sessionId);
         const previous = event.previous.find(assignment => assignment.sessionId === row.sessionId);
-        if (!item?.movedFrom || previous?.date === item.date) continue;
-        (item.movedFrom > event.changedOn ? early : reached).add(item.movedFrom);
+        // Where the session was is the date it left; `movedFrom` can be an old one a restore brought back.
+        const left = previous?.date ?? item?.movedFrom;
+        if (!item || !left || left === item.date) continue;
+        (left > event.changedOn ? early : reached).add(left);
     }
     return new Set([...early].filter(date => !reached.has(date) && date !== row.date));
 }

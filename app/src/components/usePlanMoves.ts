@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
+import { PlacementChangedError, SessionStartedError, placementFailureMessage } from '../planShift/errors';
 import type { ExternalPlacementAssignment, FixedActivity } from '../engine/models';
 import { isMovable, planAthleteMove, type MovePlan, type SessionMove } from '../planShift/athleteMove';
 import type { DayOrderedSession } from '../planShift/dayOrder';
 import type { ActiveExternalPlan, GovernedPlanDay } from '../services/activeExternalPlanService';
 import type { WeekMoves } from './planWeek/types';
-import { longDayLabel } from './planWeek/weekLabels';
+import { longDayLabel, sessionKey } from './planWeek/weekLabels';
 
 interface PlanMovesInput {
     today: string;
@@ -30,22 +31,30 @@ export function usePlanMoves({ today, days, fixedActivities, startedKeys, persis
             : { kind: 'refused', message: 'That session cannot be moved.' };
     };
 
-    const commit = async (move: SessionMove): Promise<void> => {
+    const commit = async (move: SessionMove): Promise<string | null> => {
         const source = planOn(move.fromDate);
         const plan = preview(move);
-        if (plan.kind === 'refused') setAnnouncement(plan.message);
-        if (!source || plan.kind !== 'save' || isSaving.current) return;
+        if (plan.kind === 'refused') {
+            setAnnouncement(plan.message);
+            return plan.message;
+        }
+        if (!source || plan.kind !== 'save') return null;
+        if (isSaving.current) return 'Another move is still being saved.';
         isSaving.current = true;
         setAnnouncement('');
         const title = source.plan.sessions.find(item => item.id === move.sessionId)?.title ?? 'Session';
+        const focusOn = (date: string) => setFocusSessionId(sessionKey({ date, session: { id: move.sessionId } }));
         try {
             await persist(source, plan.assignments);
             setAnnouncement(move.toDate === move.fromDate ? `${title}: new order saved.` : `${title} moved to ${longDayLabel(move.toDate)}.`);
-        } catch {
-            // `persist` has shown why; the week still shows what is stored.
+            focusOn(move.toDate);
+            return null;
+        } catch (error: unknown) {
+            // After a race the week was reloaded. Otherwise the caller still holds the choice and the focus.
+            if (error instanceof PlacementChangedError || error instanceof SessionStartedError) focusOn(move.fromDate);
+            return placementFailureMessage(error);
         } finally {
             isSaving.current = false;
-            setFocusSessionId(move.sessionId);
         }
     };
 

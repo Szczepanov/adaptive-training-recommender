@@ -6,10 +6,10 @@ export interface WeekMoves {
     isMovable: (item: DayOrderedSession) => boolean;
     /** Validates without writing; drives drop feedback and the Move panel. */
     preview: (move: SessionMove) => MovePlan;
-    /** Saves, and announces the result. Ignored while another move is being saved. */
-    commit: (move: SessionMove) => Promise<void>;
+    /** Saves, and announces the result. Resolves to null on success, otherwise to why it did not save. */
+    commit: (move: SessionMove) => Promise<string | null>;
     announce: (message: string) => void;
-    /** The session whose Move button takes focus once the week is shown again. */
+    /** `sessionKey` of the card that takes focus once the week is shown again. */
     focusSessionId: string | null;
     onFocused: () => void;
 }

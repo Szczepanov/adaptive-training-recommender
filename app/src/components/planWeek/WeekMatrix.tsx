@@ -3,7 +3,7 @@ import type { ExternalCritiqueFinding } from '../../engine/externalCritique';
 import { sortDaySessions, type DayOrderedSession } from '../../planShift/dayOrder';
 import { useSessionDrag, type DragState } from './useSessionDrag';
 import type { WeekMoves } from './types';
-import { longDayLabel, weekdayLabel } from './weekLabels';
+import { longDayLabel, sessionKey, weekdayLabel } from './weekLabels';
 import { WeekSessionCard, type SessionCardProps } from './WeekSessionCard';
 
 export interface WeekMatrixProps extends Pick<SessionCardProps, 'today' | 'isLocked' | 'onToggleDetails' | 'onReschedule'> {
@@ -23,10 +23,13 @@ interface DayDrop {
     message: string | null;
 }
 
+const isDraggedCard = (drag: DragState | null, { date, session }: DayOrderedSession): boolean =>
+    drag !== null && drag.sessionId === session.id && drag.fromDate === date;
+
 function dropOn(date: string, drag: DragState | null, items: readonly DayOrderedSession[]): DayDrop {
     if (!drag || drag.target?.date !== date || !drag.plan || drag.plan.kind === 'noop') return { className: '', beforeId: null, message: null };
     if (drag.plan.kind === 'refused') return { className: 'is-drop-invalid', beforeId: null, message: drag.plan.message };
-    const others = items.filter(item => item.session.id !== drag.sessionId && item.status !== 'dropped' && item.status !== 'superseded');
+    const others = items.filter(item => !isDraggedCard(drag, item) && item.status !== 'dropped' && item.status !== 'superseded');
     const before = others[drag.target.position]?.session.id ?? null;
     return { className: `is-drop-valid ${before ? '' : 'has-drop-end'}`, beforeId: before, message: null };
 }
@@ -56,15 +59,15 @@ export function WeekMatrix({ days, sessions, findings, restDates, expandedIds, m
                             {items.map((item, index) => (
                                 <WeekSessionCard
                                     {...card}
-                                    key={item.session.id}
+                                    key={sessionKey(item)}
                                     item={item}
                                     index={index}
                                     count={items.length}
-                                    isExpanded={expandedIds.has(item.session.id)}
+                                    isExpanded={expandedIds.has(sessionKey(item))}
                                     move={!card.isLocked && moves?.isMovable(item) ? { onOpen: onOpenMove, handleProps: handleProps(item) } : undefined}
-                                    isDragged={drag?.sessionId === item.session.id}
+                                    isDragged={isDraggedCard(drag, item)}
                                     isDropBefore={drop.beforeId === item.session.id}
-                                    shouldFocus={moves?.focusSessionId === item.session.id}
+                                    shouldFocus={moves?.focusSessionId === sessionKey(item)}
                                     onFocused={moves?.onFocused}
                                 />
                             ))}

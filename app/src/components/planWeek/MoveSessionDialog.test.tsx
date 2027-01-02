@@ -28,7 +28,7 @@ function walk(node: ReactNode): ReactElement<Props>[] {
 const source = activePlan([{ id: 'a', day: 'monday' }, { id: 'b', day: 'wednesday' }],
     { assignments: [{ sessionId: 'b', date: '2027-01-06', status: 'planned' }] });
 vi.stubGlobal('document', { body: {} });
-const commit = vi.fn(async () => {});
+const commit = vi.fn(async (): Promise<string | null> => null);
 const onClose = vi.fn();
 const moves: WeekMoves = { isMovable: item => isMovable(item, SATURDAY), preview: move => planAthleteMove(source, move, context(source)),
     commit, announce: vi.fn(), focusSessionId: null, onFocused: vi.fn() };
@@ -52,9 +52,31 @@ describe('MoveSessionDialog', () => {
         expect(selects()).toHaveLength(1);
     });
 
-    it('saves a move to an empty day', () => {
+    it('keeps the choice and shows why when a save fails, and closes only after one succeeds', async () => {
+        let finish: (error: string | null) => void = () => {};
+        commit.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         choose(0, SATURDAY);
-        (saveButton().props.onClick as () => void)();
+        const click = saveButton().props.onClick as () => Promise<void>;
+        const pending = click();
+        expect(saveButton().props.disabled).toBe(true);
+        finish('That change could not be saved.');
+        await pending;
+        expect(onClose).not.toHaveBeenCalled();
+        expect(render().some(element => element.props.role === 'alert' && element.props.children === 'That change could not be saved.')).toBe(true);
+        expect(selects()[0].props.value).toBe(SATURDAY);
+        await (saveButton().props.onClick as () => Promise<void>)();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the shared overlay geometry', () => {
+        const classes = render().map(element => String(element.props.className ?? ''));
+        expect(classes.some(name => name.includes('overlay-viewport overlay-viewport--sheet'))).toBe(true);
+        expect(classes.some(name => name.includes('overlay-panel'))).toBe(true);
+    });
+
+    it('saves a move to an empty day', async () => {
+        choose(0, SATURDAY);
+        await (saveButton().props.onClick as () => Promise<void>)();
         expect(onClose).toHaveBeenCalled();
         expect(commit).toHaveBeenCalledWith({ sessionId: 'a', fromDate: MONDAY, toDate: SATURDAY, position: 0, reason: null });
     });

@@ -7,5 +7,8 @@ export const weekdayLabel = (date: string): string => format(date, { weekday: 's
 export const longDayLabel = (date: string): string =>
     `${format(date, { weekday: 'long' })} ${format(date, { day: 'numeric', month: 'long' })}`;
 
+/** A session id is unique only within its plan, and the week can show two plans. */
+export const sessionKey = ({ date, session }: { date: string; session: { id: string } }): string => `${date}|${session.id}`;
+
 /** Ties a card's "View workout" button to the panel it opens below the week. */
-export const detailsId = (sessionId: string): string => `external-week-details-${sessionId}`;
+export const detailsId = (key: string): string => `external-week-details-${key}`;

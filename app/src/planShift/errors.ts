@@ -26,3 +26,10 @@ export class SessionMovedError extends Error {
         this.name = 'SessionMovedError';
     }
 }
+
+/** What to tell someone whose change to the plan's dates was not saved. */
+export function placementFailureMessage(error: unknown): string {
+    if (error instanceof SessionStartedError) return 'That session has already been started, so it stays where it is.';
+    if (error instanceof PlacementChangedError) return 'Your plan just changed. Check the new dates and try again.';
+    return 'That change could not be saved. Check your connection and try again.';
+}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { occupiesDate } from '../../engine/externalPlacement';
 import type { PlacementReasonCode } from '../../ledger/models';
 import { sortDaySessions, type DayOrderedSession } from '../../planShift/dayOrder';
+import '../overlayContract.css';
 import { PlacementReasonPicker } from '../PlacementReasonPicker';
 import { placementReasonFrom } from '../placementReason';
 import { useOverlayDialog } from '../useOverlayDialog';
@@ -31,6 +32,8 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
     const [position, setPosition] = useState(currentIndex);
     const [reasonCode, setReasonCode] = useState<PlacementReasonCode | ''>('');
     const [reasonNote, setReasonNote] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
     const others = othersOn(sessions, toDate, movedId);
     const isDateChange = toDate !== item.date;
     const move = { sessionId: movedId, fromDate: item.date, toDate, position };
@@ -40,15 +43,19 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
         setToDate(date);
         setPosition(date === item.date ? currentIndex : othersOn(sessions, date, movedId).length);
     };
-    const save = () => {
+    const save = async () => {
         const reason = isDateChange ? placementReasonFrom(reasonCode, reasonNote) : null;
-        onClose();
-        void moves.commit({ ...move, reason });
+        setIsSaving(true);
+        setSaveError(null);
+        const error = await moves.commit({ ...move, reason });
+        if (error === null) return onClose();
+        setSaveError(error);
+        setIsSaving(false);
     };
 
     return createPortal(
-        <div className="external-week-dialog-backdrop">
-            <div ref={panel} className="external-week-dialog" role="dialog" aria-modal="true" aria-labelledby="external-week-move-title" tabIndex={-1}>
+        <div className="external-week-dialog-backdrop overlay-viewport overlay-viewport--sheet">
+            <div ref={panel} className="external-week-dialog overlay-panel" role="dialog" aria-modal="true" aria-labelledby="external-week-move-title" tabIndex={-1}>
                 <h4 id="external-week-move-title">Move {item.session.title}</h4>
                 <div className="external-week-field">
                     <label htmlFor="external-week-move-day">Day</label>
@@ -69,8 +76,9 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
                     <PlacementReasonPicker code={reasonCode} note={reasonNote} onCodeChange={setReasonCode} onNoteChange={setReasonNote} />
                 )}
                 <p className="external-week-drop-message" aria-live="polite">{plan.kind === 'refused' ? plan.message : ''}</p>
+                {saveError && <p className="external-week-error" role="alert">{saveError}</p>}
                 <div className="external-week-proposal-actions">
-                    <button type="button" className="external-week-accept" disabled={plan.kind !== 'save'} onClick={save}>Save move</button>
+                    <button type="button" className="external-week-accept" disabled={isSaving || plan.kind !== 'save'} onClick={save}>Save move</button>
                     <button type="button" className="external-week-cancel" onClick={onClose}>Cancel</button>
                 </div>
             </div>
