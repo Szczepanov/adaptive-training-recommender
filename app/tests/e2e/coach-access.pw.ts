@@ -4,8 +4,8 @@ import { resolvePlacement } from '../../src/engine/externalPlacement';
 import type { ExternalPlanPlacement, ExternalTrainingPlan } from '../../src/engine/models';
 import type { ExternalTrainingPlanV6 } from '../../src/sessions/externalPlanV6';
 import { addDaysToLocalDateString as plus, getLocalDateString } from '../../src/utils/localDate';
-import { completeTypicalCheckin, provisionAthlete, signInThroughUi, type E2EAthlete } from './support/athlete';
-import { ATHLETE_NAME, COACH_NAME, openAthlete, openCoachDevice, planAround, seedCoachedAthlete, seedCoachMove, seedRawPreferences, signInToHome } from './support/coaching';
+import { completeTypicalCheckin, provisionAthlete, signInThroughUi, submitTypicalCheckin, type E2EAthlete } from './support/athlete';
+import { ATHLETE_NAME, COACH_NAME, openAthlete, openCoachDevice, planAround, seedCoachedAthlete, seedCoachMove, seedRawPreferences, signInToHome, skipStartupCheckin } from './support/coaching';
 import { mondayOfWeek } from './support/externalPlan';
 import { openMoreDestination } from './support/navigation';
 import { buildV6Plan, readCollection, readDocument, readExecutions, seedExternalPlanRevision, seedLedgerModePreferences } from './support/roundTrip';
@@ -24,7 +24,7 @@ async function shownDates(athlete: E2EAthlete, planId: string, revision = 1): Pr
     .filter(item => item.status !== 'dropped').map(item => [item.session.id, item.date]));
 }
 
-test('a new athlete accepts an invite, the coach sets everything up, and the athlete starts training', async ({ page, browser }) => {
+test('a new athlete accepts an invite, the coach sets everything up, and the athlete starts training', async ({ page, browser }, testInfo) => {
   const today = getLocalDateString();
   const { page: coachPage } = await openCoachDevice(browser);
   await coachPage.getByRole('button', { name: 'Invite athlete' }).click();
@@ -45,8 +45,54 @@ test('a new athlete accepts an invite, the coach sets everything up, and the ath
   await expect(page.getByRole('heading', { name: `${COACH_NAME} wants to coach you.` })).toBeVisible({ timeout: 15_000 });
   await page.getByLabel('The name your coach will see').fill(ATHLETE_NAME);
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByRole('region', { name: "Today's training plan" })).toBeVisible({ timeout: 15_000 });
+  const checkin = page.getByRole('heading', { name: 'Check-in', exact: true });
+  await expect(checkin).toBeVisible({ timeout: 15_000 });
   expect(page.url()).not.toContain('invite=');
+  await skipStartupCheckin(page);
+  await expect(page.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check in first', exact: true })).toBeVisible();
+  await page.bringToFront();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(checkin).toBeVisible();
+  await skipStartupCheckin(page);
+  await page.reload();
+  await expect(checkin).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: testInfo.outputPath('desktop-checkin-on-open.png') });
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('mobile-checkin-on-open.png') });
+  await page.setViewportSize(desktopViewport);
+
+  await skipStartupCheckin(page);
+  const reminder = page.getByRole('button', { name: 'Check in first', exact: true });
+  await expect(reminder).toBeVisible();
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('/');
+  await expect(secondTab.getByRole('heading', { name: 'Check-in', exact: true })).toBeVisible({ timeout: 15_000 });
+  await submitTypicalCheckin(secondTab);
+  await expect(secondTab.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
+  await secondTab.close();
+  await page.bringToFront();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(reminder).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
+  const recomposedOnReopen = await page.evaluate(async () => {
+    const moduleUrl = '/src/engine/composer.ts';
+    const { decisionComposer } = await import(moduleUrl) as typeof import('../../src/engine/composer');
+    const compose = decisionComposer.composeDailyDecisionInput;
+    let recomposed = false;
+    decisionComposer.composeDailyDecisionInput = (...args) => {
+      recomposed = true;
+      return compose.apply(decisionComposer, args);
+    };
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      return recomposed;
+    } finally {
+      decisionComposer.composeDailyDecisionInput = compose;
+    }
+  });
+  expect(recomposedOnReopen).toBe(false);
 
   await coachPage.getByRole('button', { name: 'Home', exact: true }).click();
   await openMoreDestination(coachPage, /My athletes/);
@@ -110,7 +156,7 @@ test('missed sessions move when the athlete opens the app, and "I did it" moves 
   await expect.poll(() => shownDates(athlete, plan.planId)).toEqual({ a: plus(today, -1), b: plus(today, 1), c: plus(today, 3) });
   await expect(page.getByText(/so your plan moved/)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('region', { name: "Today's training plan" })).toBeVisible({ timeout: 15_000 });
+  await skipStartupCheckin(page);
   await expect(page.getByText(/so your plan moved/)).toHaveCount(0);
 });
 
@@ -153,6 +199,7 @@ test('the coach edits a shifted plan and the athlete’s dates do not jump back'
 
   expect(await shownDates(athlete, plan.planId, 2)).toEqual(shifted);
   await page.reload();
+  await skipStartupCheckin(page);
   await expect(page.getByRole('button', { name: 'Start Session a', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Your coach updated your plan.')).toBeVisible();
   await expectFitsPhone(page);
@@ -173,6 +220,7 @@ test('after a long gap the plan is paused until the coach restarts it', async ({
   await expect(coachPage.getByText(`Plan restarted from ${today}.`)).toBeVisible();
 
   await page.reload();
+  await skipStartupCheckin(page);
   await expect(page.getByRole('button', { name: 'Start Session a', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Your plan is paused/)).toHaveCount(0);
 });
@@ -248,6 +296,26 @@ test('a screen opened before the plan moved cannot start the session on its old 
   await expect(page.getByText('Your plan just changed. Here are the new dates.')).toBeVisible();
   await expect(start).toHaveCount(0);
   expect((await readExecutions(athlete)).filter(item => item.state === 'in_progress')).toEqual([]);
+});
+
+test('an unfinished check-in does not interrupt an active workout when the app reopens', async ({ page }) => {
+  const today = getLocalDateString();
+  const athlete = await provisionAthlete();
+  await seedCoachedAthlete(athlete, planAround(today, { a: 0 }), today, { coach: await provisionAthlete() });
+  await signInToHome(page, athlete);
+  await page.getByRole('button', { name: 'Start Session a', exact: true }).click();
+  const abandon = page.getByRole('button', { name: 'Abandon', exact: true });
+  await expect(abandon).toBeVisible();
+  await page.reload();
+  await expect(abandon).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Check-in', exact: true })).toHaveCount(0);
+
+  await page.goBack();
+  const resume = page.getByRole('button', { name: 'Resume session', exact: true });
+  await expect(resume).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(resume).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Check-in', exact: true })).toHaveCount(0);
 });
 
 test('an account with no coach and no shift behaves as before', async ({ page }) => {
