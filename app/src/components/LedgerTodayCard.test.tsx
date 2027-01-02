@@ -196,6 +196,19 @@ describe('LedgerTodayCard', () => {
     expect(html).not.toContain('import one');
   });
 
+  it('lets a coached athlete finish a partial check-in before a plan is published', () => {
+    const tree = renderTree({
+      activeExternalPlan: null,
+      sessions: [],
+      hasCoach: true,
+      todayCheckIn: { ...okCheckin, dataQuality: { ...okCheckin.dataQuality, isComplete: false } },
+    });
+    const finish = tree.find(el => el.type === 'button' && el.props.children === 'Finish check-in');
+    expect(finish).toBeDefined();
+    finish!.props.onClick!();
+    expect(baseProps.onNavigate).toHaveBeenCalledWith('checkin');
+  });
+
   it('does not claim a rest day when the plan has no rest entry for today', () => {
     const html = renderHtml({ date: '2026-11-12', sessions: [] });
     expect(html).toContain('Nothing scheduled today');

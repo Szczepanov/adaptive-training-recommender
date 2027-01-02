@@ -279,6 +279,14 @@ export function resolveRedFlagLaunchGate(options: {
     };
 }
 
+/** Undefined means restore has not confirmed whether a saved workout exists. */
+export function reportableSessionExecution({
+    execution, isRestoring, resumeStatus,
+}: Pick<ReturnType<typeof useSessionRunner>, 'execution' | 'isRestoring' | 'resumeStatus'>): SessionExecution | null | undefined {
+    if (!execution && (isRestoring || resumeStatus === 'degraded')) return undefined;
+    return execution;
+}
+
 export const SessionRunner: React.FC<SessionRunnerProps> = ({
     userId,
     initialSession,
@@ -529,9 +537,10 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         return undefined;
     }, [activeStep, latestActiveEntry]);
 
+    const reportableExecution = reportableSessionExecution(runner);
     useEffect(() => {
-        onSessionStateChange?.(runner.execution);
-    }, [onSessionStateChange, runner.execution]);
+        if (reportableExecution !== undefined) onSessionStateChange?.(reportableExecution);
+    }, [onSessionStateChange, reportableExecution]);
 
     useEffect(() => {
         initialLaunchAttempted.current = false;
