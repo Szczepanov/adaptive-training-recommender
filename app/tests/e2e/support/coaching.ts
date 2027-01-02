@@ -85,9 +85,14 @@ export async function openAthlete(page: Page, tab?: 'Plan' | 'Training'): Promis
   if (tab) await page.getByRole('tab', { name: tab }).click();
 }
 
-/** A coached athlete opens on Home; the check-in is never required first. */
+/** The coaching fixtures have no saved check-in. Skip this visit to work with the plan. */
 export async function signInToHome(page: Page, athlete: E2EAthlete): Promise<void> {
   await page.goto('/');
   await submitSignInForm(page, athlete);
+  await skipStartupCheckin(page);
+}
+
+export async function skipStartupCheckin(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Skip to Dashboard', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('region', { name: "Today's training plan" })).toBeVisible({ timeout: 15_000 });
 }

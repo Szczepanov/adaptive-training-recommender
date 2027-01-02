@@ -49,8 +49,8 @@ recommendations** (`engineRecommendationsEnabled: true`).
 private `?screen=<screen>` query parameter. `handleNavigate` pushes a browser-history entry;
 Back and Forward reconcile that entry into app state without reloading. A valid deep link is
 applied after authentication and daily check-in routing. Unknown destinations resolve to
-Home. An incomplete or stale check-in routes to Check-in at startup, before a deep link is
-applied. Once the athlete skips to the dashboard, Back and Forward restore the routes already
+Home. An incomplete or stale check-in routes to Check-in at startup unless a workout is in
+progress. Once the athlete skips to the dashboard, Back and Forward restore the routes already
 visited without reapplying the startup check-in gate. The screen route is not an authorization
 boundary and does not expose user data.
 
@@ -128,27 +128,26 @@ See `account-scoped-ui-state.md` for the invariant and regression scenario.
 
 ### Initial and daily auto-route
 
-`App.tsx` `loadDecisionInput` first settles two things (`coaching/athleteDay.ts`): whether the
-account has an active coach, and the automatic plan shift (see
-[Coaching and the automatic shift](#11-coaching-and-the-automatic-shift)). It then composes
-`decisionComposer.composeDailyDecisionInput(userId)` and chooses the first authenticated
-screen:
+`App.tsx` `loadDecisionInput` reads coach status and composes
+`decisionComposer.composeDailyDecisionInput(userId)` while checking for a saved workout.
+The automatic plan shift waits for the workout lookup, and the first authenticated screen waits
+for those results. See [Coaching and the automatic shift](#11-coaching-and-the-automatic-shift).
 
-* An active coach → `home` (or the requested route), also when composition fails. If the grant
-  cannot be read, the rules below apply.
-* `hasCompletedSubjectiveCheckinForDecision(input)` → `home`.
-* Otherwise → `checkin`.
-* If initial composition fails, route toward `checkin`; that screen reads its own daily
+* A workout in progress opens the requested route or Home with the existing Resume action.
+* A complete check-in for today opens the requested route or Home.
+* A missing or incomplete check-in opens Check-in, including after invite consent and before a coach publishes a plan.
+* **Skip to Dashboard** dismisses the prompt for the visit. Check-in remains available from Home and navigation.
+* If initial composition fails and no workout is in progress, Check-in reads its own daily
   document and still allows return to the dashboard.
 
 Until the first route for the current `uid` is known, `App` shows
 `Loading today's check-in status...`, preventing a transient Home render before the check-in
 gate is known.
 
-After initial routing, a new calendar day is re-evaluated only while the athlete is already
-on `home` or `checkin`. The check runs on window focus, visibility change, and a 60-second
-interval. It does not eject the athlete from `sessions`, `testing`, `plan`, or another
-workflow mid-task. Returning to `home` or `checkin` across midnight triggers a refresh.
+A return to a visible app on Home checks again when today's check-in is missing, incomplete, or
+unknown. A new calendar day is re-evaluated on Home or Check-in on window focus, visibility
+change, and a 60-second interval.
+The app preserves active workouts and other screens when it returns to the foreground.
 
 `handleNavigate` updates the route, writes the safe screen query to browser history, and closes
 the desktop Settings menu and mobile More drawer. On browser Back from an active structured
@@ -311,7 +310,7 @@ Typical path:
 
 `checkin` → `home` → optional `sessions` → `home`.
 
-1. If today's subjective check-in is incomplete, initial/daily routing selects `checkin`.
+1. If today's subjective check-in is incomplete and no workout is in progress, initial/daily routing selects `checkin`.
 2. `DailyCheckin` saves today's check-in and then refreshes decision input before navigating
    to `home`.
 3. `Home` composes/evaluates the current decision, applies fail-closed source and wearable
@@ -700,7 +699,7 @@ same absolute dates ([ADR-0056](../adr/0056-athlete-session-moves-and-day-order.
 "Did you do…?" question and a paused plan. `CoachAccessSection` in Preferences lists who has access and what
 they changed, and removes access.
 
-**Automatic shift.** Runs in the athlete's app before the day is composed, once per day, in ledger mode, online
+**Automatic shift.** Runs in the athlete's app before Home displays the plan, once per day, in ledger mode, online
 and not during a session. Home opens with the stored dates after 5 seconds, and reloads if the shift finishes
 later. A session start and a shift exclude each other in their transactions. If the shift saved first, or a newer version
 of the plan now covers that day, the start is refused and Home says "Your plan just changed". Sessions on days that a newer
