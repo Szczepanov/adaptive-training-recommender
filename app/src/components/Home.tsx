@@ -129,6 +129,8 @@ interface HomeProps {
   onViewData?: () => void;
   onCapabilityMaintenanceResolved?: (userId: string, date: string, result: CapabilityMaintenanceResult | null) => void;
   healthAnomalyRevision?: HealthAnomalyAssessmentRevision | null;
+  /** Completion observed by App when checking for a foreground prompt. */
+  checkinComplete?: boolean;
   /** Coach changes and automatic moves (ADR-0055); absent for accounts that use neither. */
   planChanges?: PlanChanges;
   /** Launches today's immutable session binding through the source-neutral runner. */
@@ -152,7 +154,7 @@ function verifySessionBindingReplay(userId: string, saved: DailyRecommendation |
  * fail-closed, while non-authoritative forecast failures are isolated so they cannot
  * hide an otherwise valid current-day decision.
  */
-export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabilityMaintenanceResolved, healthAnomalyRevision, planChanges }: HomeProps) {
+export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabilityMaintenanceResolved, healthAnomalyRevision, checkinComplete, planChanges }: HomeProps) {
   const WEEK_AHEAD_DAYS = 7;
   const [decisionInput, setDecisionInput] = useState<ComposedDailyDecisionInput | null>(null);
   const [recommendation, setRecommendation] = useState<Recommendation | null>(null);
@@ -1161,7 +1163,7 @@ export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabil
 
   useEffect(() => {
     loadDashboardData();
-  }, [loadDashboardData]);
+  }, [checkinComplete, loadDashboardData]);
 
   useAutoGarminSync({
     userId,

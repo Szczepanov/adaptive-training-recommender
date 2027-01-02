@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
     SessionRunner,
+    reportableSessionExecution,
     resolveCompanionPromptCopy,
     resolveEmptyTemplateGuidance,
     resolveRepetitionWeightSuggestion,
@@ -73,6 +74,12 @@ const definitionWithBlock = (
     title: 'Test session',
     intent: 'training',
     blocks: [{ id: 'main', role: 'main', executionMode, steps }],
+});
+
+it('waits for a conclusive restore before reporting that no active workout exists', () => {
+    expect(reportableSessionExecution({ execution: null, isRestoring: true, resumeStatus: 'none' })).toBeUndefined();
+    expect(reportableSessionExecution({ execution: null, isRestoring: false, resumeStatus: 'degraded' })).toBeUndefined();
+    expect(reportableSessionExecution({ execution: null, isRestoring: false, resumeStatus: 'none' })).toBeNull();
 });
 
 it('shows a read-only recovery state instead of a fixture launcher when resume is degraded', () => {

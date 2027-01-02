@@ -423,8 +423,8 @@ function App() {
     navigateToScreen(newScreen, 'push');
   };
 
-  const isWorkoutRunnerActive =
-    (screen === 'sessions' || screen === 'testing') && activeStructuredSession?.state === 'in_progress';
+  const activeRunnerScreen = activeStructuredIntent === 'testing' ? 'testing' : 'sessions';
+  const isWorkoutRunnerActive = isSessionRunning && screen === activeRunnerScreen;
   const dailyViewDate = decisionInput?.date ?? getLocalDateString();
 
   return (
@@ -457,13 +457,10 @@ function App() {
           </button>
         </div>
       )}
-      {activeStructuredSession?.state === 'in_progress'
-        && screen !== 'sessions'
-        && screen !== 'testing'
-        && (
+      {isSessionRunning && !isWorkoutRunnerActive && (
           <div className="active-session-banner" role="status">
             <span>{activeStructuredIntent === 'testing' ? 'Protocol test in progress' : 'Structured session in progress'}</span>
-            <button type="button" onClick={() => handleNavigate(activeStructuredIntent === 'testing' ? 'testing' : 'sessions')}>Resume session</button>
+            <button type="button" onClick={() => handleNavigate(activeRunnerScreen)}>Resume session</button>
           </div>
         )}
 
@@ -489,6 +486,7 @@ function App() {
             <Home
               key={`${userId}:${dailyViewDate}:${planEpoch}`}
               userId={userId!}
+              checkinComplete={decisionInput !== null && hasCompletedSubjectiveCheckinForDecision(decisionInput)}
               planChanges={{ hasCoach, shift: shiftOutcome, planJustChanged, onChanged: () => { void reloadPlan(); } }}
               onNavigate={handleNavigate}
               onCapabilityMaintenanceResolved={recordCapabilityMaintenance}

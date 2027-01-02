@@ -24,7 +24,7 @@ async function shownDates(athlete: E2EAthlete, planId: string, revision = 1): Pr
     .filter(item => item.status !== 'dropped').map(item => [item.session.id, item.date]));
 }
 
-test('a new athlete accepts an invite, the coach sets everything up, and the athlete starts training', async ({ page, browser }) => {
+test('a new athlete accepts an invite, the coach sets everything up, and the athlete starts training', async ({ page, browser }, testInfo) => {
   const today = getLocalDateString();
   const { page: coachPage } = await openCoachDevice(browser);
   await coachPage.getByRole('button', { name: 'Invite athlete' }).click();
@@ -57,7 +57,24 @@ test('a new athlete accepts an invite, the coach sets everything up, and the ath
   await skipStartupCheckin(page);
   await page.reload();
   await expect(checkin).toBeVisible({ timeout: 15_000 });
-  await submitTypicalCheckin(page);
+  await page.screenshot({ path: testInfo.outputPath('desktop-checkin-on-open.png') });
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('mobile-checkin-on-open.png') });
+  await page.setViewportSize(desktopViewport);
+
+  await skipStartupCheckin(page);
+  const reminder = page.getByRole('button', { name: 'Check in first', exact: true });
+  await expect(reminder).toBeVisible();
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('/');
+  await expect(secondTab.getByRole('heading', { name: 'Check-in', exact: true })).toBeVisible({ timeout: 15_000 });
+  await submitTypicalCheckin(secondTab);
+  await expect(secondTab.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
+  await secondTab.close();
+  await page.bringToFront();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(reminder).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
   const recomposedOnReopen = await page.evaluate(async () => {
     const moduleUrl = '/src/engine/composer.ts';
@@ -291,6 +308,13 @@ test('an unfinished check-in does not interrupt an active workout when the app r
   await expect(abandon).toBeVisible();
   await page.reload();
   await expect(abandon).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Check-in', exact: true })).toHaveCount(0);
+
+  await page.goBack();
+  const resume = page.getByRole('button', { name: 'Resume session', exact: true });
+  await expect(resume).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(resume).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Check-in', exact: true })).toHaveCount(0);
 });
 

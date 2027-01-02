@@ -133,6 +133,7 @@ test('Back minimizes a persisted structured session and Resume restores it', asy
   await nav.getByRole('button', { name: /More/ }).click();
   await page.locator('#desktop-more-panel').getByRole('button', { name: /Testing/ }).click();
   await expect(page).toHaveURL(/\?screen=testing$/);
+  await expect(page.getByRole('button', { name: 'Resume session' })).toBeVisible();
   await nav.getByRole('button', { name: 'Plan', exact: true }).click();
   await expect(page).toHaveURL(/\?screen=plan$/);
   await page.goBack();
