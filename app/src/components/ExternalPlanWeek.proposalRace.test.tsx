@@ -20,16 +20,20 @@ vi.mock('react', async importOriginal => ({
         if (!(index in mocks.slots)) mocks.slots[index] = { current: initial };
         return mocks.slots[index];
     },
-    useMemo: (factory: () => unknown) => factory(),
+    useEffect: () => {},
 }));
 vi.mock('./WorkoutExportMenu', () => ({ WorkoutExportMenu: () => null }));
 
 import { ExternalPlanWeek } from './ExternalPlanWeek';
 
 type Props = { children?: ReactNode; [key: string]: unknown };
+// Child components are expanded too: the week's controls live in them.
 function walk(node: ReactNode): ReactElement<Props>[] {
     if (!isValidElement<Props>(node)) return [];
-    return [node, ...Children.toArray(node.props.children).flatMap(walk)];
+    const children = typeof node.type === 'function'
+        ? Children.toArray((node.type as (props: Props) => ReactNode)(node.props))
+        : Children.toArray(node.props.children);
+    return [node, ...children.flatMap(walk)];
 }
 
 const today = '2026-08-18';

@@ -130,7 +130,7 @@ export function PlanEditor({ athleteId, coachUid, today, initialDraft, onPublish
     return (
         <div className="plan-editor">
             <h3>{plan.title}</h3>
-            <p>Starts for the athlete on {dayLabel(draft.effectiveFrom)}.</p>
+            <p>Starts for the athlete on {dayLabel(earliest)}.</p>
             {draft.laidOut.length > 0 && <p className="plan-panel">Missed sessions were given new dates: {titlesOf(draft.laidOut)}.</p>}
             {draft.leftBehind.length > 0 && (
                 <p className="plan-panel plan-warning" role="alert">

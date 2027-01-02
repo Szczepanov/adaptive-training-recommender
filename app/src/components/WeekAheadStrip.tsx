@@ -6,6 +6,7 @@ import { resolveRestDatesByDate, type PlacedSession } from '../engine/externalPl
 import { externalSessionDisplayPrescription } from '../engine/externalSessionProfiles';
 import type { ActiveExternalPlan, GovernedPlanDay } from '../services/activeExternalPlanService';
 import type { PlanningAuthorityMode } from '../ledger/planningAuthorityMode';
+import { sortDaySessions } from '../planShift/dayOrder';
 import { addDaysToLocalDateString } from '../utils/localDate';
 import { splitCoachingRationale } from '../utils/rationaleDisplay';
 import { WorkoutExportMenu } from './WorkoutExportMenu';
@@ -69,14 +70,8 @@ function buildImportedOutlookDays(
       plans.push(governing);
     }
     const placed = governing?.placed ?? [];
-    const sessions = placed
-      .filter(item => item.date === date && item.status !== 'dropped' && item.status !== 'superseded')
-      .slice()
-      .sort((a, b) => {
-        const aOrder = 'intraday' in a.session && a.session.intraday ? a.session.intraday.order : Number.MAX_SAFE_INTEGER;
-        const bOrder = 'intraday' in b.session && b.session.intraday ? b.session.intraday.order : Number.MAX_SAFE_INTEGER;
-        return aOrder - bOrder;
-      });
+    const sessions = sortDaySessions(placed
+      .filter(item => item.date === date && item.status !== 'dropped' && item.status !== 'superseded'));
     const dropped = placed.filter(item => item.date === date && item.status === 'dropped');
     days.push({
       date,

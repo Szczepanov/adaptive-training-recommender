@@ -81,6 +81,7 @@ import { DataConfidenceIndicator } from './DataConfidenceIndicator';
 import { MorningDecisionCard } from './MorningDecisionCard';
 import { PlanNotice, type PlanChanges } from './PlanNotice';
 import { LedgerTodayCard } from './LedgerTodayCard';
+import { sortDaySessions } from '../planShift/dayOrder';
 import { HealthAnomalyCard } from './HealthAnomalyCard';
 import type { HealthAnomalyAssessmentRevision } from '../derived/flags/illnessAnomaly/healthAnomalyModels';
 import { resolvePlanningAuthorityMode } from '../ledger/planningAuthorityMode';
@@ -1460,14 +1461,8 @@ export function Home({ userId, onNavigate, onViewData, onStartSession, onCapabil
 
   const allTodayImportedSessions = useMemo(() => {
     if (!activeExternalPlan || !decisionInput?.date) return [];
-    return activeExternalPlan.placed
-      .filter(item => item.date === decisionInput.date && item.status !== 'dropped' && item.status !== 'superseded')
-      .slice()
-      .sort((a, b) => {
-        const aOrder = 'intraday' in a.session && a.session.intraday ? a.session.intraday.order : Number.MAX_SAFE_INTEGER;
-        const bOrder = 'intraday' in b.session && b.session.intraday ? b.session.intraday.order : Number.MAX_SAFE_INTEGER;
-        return aOrder - bOrder;
-      });
+    return sortDaySessions(activeExternalPlan.placed
+      .filter(item => item.date === decisionInput.date && item.status !== 'dropped' && item.status !== 'superseded'));
   }, [activeExternalPlan, decisionInput]);
 
   const primaryDisplayedExternalSessionId = useMemo(() => {

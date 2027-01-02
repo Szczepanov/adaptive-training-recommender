@@ -120,6 +120,7 @@ Architectural choices, system invariants, and technical trade-offs are documente
 * [**ADR-0053: Firestore Rules Scope**](./adr/0053-firestore-rules-scope.md) — *Accepted.* Rules enforce access, immutability/lifecycle, bounds and irreparable cross-document integrity; nested domain-value validation belongs in the shared TypeScript validators, with a size budget guarding the compiled-rules limit.
 * [**ADR-0054: HA7 Visible Early-Warning Release Gate & Stage A–C Calibration**](./adr/0054-ha7-visible-early-warning-release-gate.md) — *Accepted.* Decouples non-diagnostic advisory visibility (`visible-v1`, active by default) from autonomous workout tightening (`tighten-v1`, gated on HA9), and formalizes Stage A–C personal baseline calibration, 3-level early-response protocol, and live contamination/outcome wiring.
 * [**ADR-0055: Athlete-Granted Coach Access and Automatic Plan Shift**](./adr/0055-athlete-granted-coach-access.md) — *Accepted.* An athlete can grant a coach limited, attributable and revocable access to their account, and a plan can opt in to moving missed sessions forward automatically. Design: [coach access](./superpowers/specs/2027-01-01-coach-access-design.md).
+* [**ADR-0056: Athlete Session Moves, Day Order and Moves Ahead of a Plan's Start**](./adr/0056-athlete-session-moves-and-day-order.md) — *Accepted.* The athlete moves and reorders upcoming imported sessions; a day order is stored in the placement overlay; a session moved before a plan's first day is shown there when no other plan governs it.
 
 ---
 

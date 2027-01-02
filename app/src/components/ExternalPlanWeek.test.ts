@@ -84,11 +84,12 @@ describe('ExternalPlanWeek occupancy and scheduling contracts', () => {
             }),
         );
 
-        const restDay = html.split('<li').find(item => item.includes('2026-08-19')) ?? '';
+        const dayHtml = (date: string) => html.split('<li data-drop-date=').find(item => item.startsWith(`"${date}"`)) ?? '';
+        const restDay = dayHtml('2026-08-19');
         expect(restDay).toContain('Rest day in your plan');
         expect(restDay).not.toContain('Nothing placed');
         // Days without a session or authored rest are still shown as empty.
-        expect(html.split('<li').find(item => item.includes('2026-08-20'))).toContain('Nothing placed');
+        expect(dayHtml('2026-08-20')).toContain('Nothing placed');
     });
 
     it('renders View workout button for scheduled sessions', () => {

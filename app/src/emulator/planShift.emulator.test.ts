@@ -434,6 +434,161 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             expect(shown.status === 'AVAILABLE' && shown.data.placed.find(item => item.session.id === 'b')?.date).toBe(THU);
         });
 
+        it('republishing keeps sessions moved ahead of the start on their dates and order, startable from the new version only', async () => {
+            const athlete = await athleteWith(threeSessions(), false);
+            await grantCoach();
+            const early = plus(MON, -2);
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1, assignments: [
+                { sessionId: 'a', date: early, status: 'moved', movedFrom: MON, dayOrder: 2 },
+                { sessionId: 'b', date: early, status: 'moved', movedFrom: WED, dayOrder: 1 }] });
+            expect(await athlete.dates(early)).toEqual({ a: early, b: early, c: plus(MON, 4) });
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.plan.startDate).toBe(plus(MON, -7));
+            expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            wiring.db = athlete.db;
+            expect(await athlete.dates(early)).toEqual({ a: early, b: early, c: plus(MON, 4) });
+            const { placement, plan } = await athlete.active(early);
+            expect(plan.revision).toBe(2);
+            expect(Object.fromEntries(placement?.assignments.map(item => [item.sessionId, item.dayOrder]) ?? [])).toMatchObject({ a: 2, b: 1 });
+            await expect(athlete.start('a', early)).rejects.toMatchObject({ name: 'SessionMovedError' });
+            await expect(athlete.start('b', early, { revision: 2 })).resolves.toBe(`exec-b-${early}`);
+        });
+
+        it.each([['Sunday', -1], ['Monday', 0]])(
+            'a session moved ahead and not done is shifted on %s, also after two republishes', async (_day, offset) => {
+                const athlete = await athleteWith(threeSessions());
+                await grantCoach();
+                const early = plus(MON, -2);
+                const today = plus(MON, offset);
+                await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1, assignments: [
+                    { sessionId: 'a', date: early, status: 'moved', movedFrom: MON }] });
+                const { coach, openPlanForEditing, publishPlan } = await editor();
+                for (const revision of [2, 3]) {
+                    const opened = await openPlanForEditing(ATHLETE, early);
+                    if (opened.kind !== 'ready') throw new Error(opened.kind);
+                    expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision });
+                }
+                wiring.db = athlete.db;
+                expect((await athlete.dates(early)).a).toBe(early);
+                expect(await athlete.planShiftService.run(ATHLETE, today)).toEqual({ kind: 'shifted' });
+                expect((await athlete.dates(today)).a).toBe(today);
+            });
+
+        it('a version imported ahead of its start can be republished effective today', async () => {
+            const athlete = await device(ATHLETE);
+            const early = plus(MON, -2);
+            expect((await athlete.externalPlanService.import(ATHLETE, threeSessions(), early)).status).toBe('AVAILABLE');
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.effectiveFrom).toBe(early);
+            expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+        });
+
+        async function movedAheadThenStarted() {
+            const athlete = await athleteWith(threeSessions(), false);
+            await grantCoach();
+            const early = plus(MON, -2);
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1,
+                assignments: [{ sessionId: 'a', date: early, status: 'moved', movedFrom: MON }] });
+            const publishing = await editor();
+            const opened = await publishing.openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            wiring.db = athlete.db;
+            await athlete.start('a', early);
+            wiring.db = publishing.coach.db;
+            return { athlete, early, draft: opened.draft, ...publishing };
+        }
+
+        it('does not replace a session moved ahead that was started after the draft opened', async () => {
+            const { athlete, early, draft, coach, publishPlan } = await movedAheadThenStarted();
+            // The coach removed the session that the athlete has meanwhile started.
+            const edited = { ...draft, plan: { ...draft.plan, sessions: draft.plan.sessions.filter(session => session.id !== 'a') } };
+            const refused = await publishPlan(ATHLETE, early, edited, coach.coach('plan'));
+            if (refused.kind !== 'started') throw new Error(refused.kind);
+            expect(refused.draft.effectiveFrom >= draft.effectiveFrom).toBe(true);
+            expect([...refused.draft.locked]).toContain('a');
+            expect(refused.draft.plan.sessions.map(session => session.id)).toContain('a');
+            expect(await publishPlan(ATHLETE, early, refused.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            wiring.db = athlete.db;
+            expect((await athlete.dates(early)).a).toBe(early);
+        });
+
+        it('a pasted plan taking effect later does not replace a started session moved ahead', async () => {
+            const { early, coach } = await movedAheadThenStarted();
+            const { importPastedPlan } = await import('../coaching/planPublishing');
+            const pasted = { ...threeSessions(), revision: 2 };
+            expect(await importPastedPlan(ATHLETE, early, pasted, MON, coach.coach('plan'))).toEqual({ kind: 'ahead_started' });
+        });
+
+        async function movedAheadOnSaturday() {
+            const athlete = await athleteWith(threeSessions(), false);
+            await grantCoach();
+            const early = plus(MON, -2);
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1,
+                assignments: [{ sessionId: 'a', date: early, status: 'moved', movedFrom: MON }] });
+            return { athlete, early, sunday: plus(MON, -1) };
+        }
+
+        it('keeps a started session on its date although the draft was laid out to start later', async () => {
+            const { athlete, early, sunday } = await movedAheadOnSaturday();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, sunday);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.plan.startDate).toBe(MON);
+            wiring.db = athlete.db;
+            await athlete.start('a', early, { on: sunday });
+            wiring.db = coach.db;
+            const refused = await publishPlan(ATHLETE, sunday, opened.draft, coach.coach('plan'));
+            if (refused.kind !== 'started') throw new Error(refused.kind);
+            expect(refused.draft.plan.startDate).toBe(plus(MON, -7));
+            expect(await publishPlan(ATHLETE, sunday, refused.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            wiring.db = athlete.db;
+            const state = await athlete.activeExternalPlanService.getActivePlanState(ATHLETE, early);
+            expect(state.status === 'AVAILABLE' && state.data.placed.filter(item => item.date === early).map(item => item.session.id)).toEqual(['a']);
+            // Laying `a` out again had moved the others on; they stay where the draft put them.
+            expect(await athlete.dates(MON)).toMatchObject({ b: plus(MON, 4), c: plus(MON, 6) });
+        });
+
+        it('a pasted version is refused on the day after, when no plan governs that day, but an unrelated plan is not', async () => {
+            const { athlete, early, sunday } = await movedAheadOnSaturday();
+            const { coach, importPastedPlan } = await editor();
+            wiring.db = athlete.db;
+            await athlete.start('a', early, { on: sunday });
+            wiring.db = coach.db;
+            expect(await importPastedPlan(ATHLETE, sunday, { ...threeSessions(), revision: 2 }, MON, coach.coach('plan')))
+                .toEqual({ kind: 'ahead_started' });
+            expect(await importPastedPlan(ATHLETE, sunday, { ...threeSessions(), planId: 'another-block' }, plus(MON, 14), coach.coach('plan')))
+                .toMatchObject({ kind: 'result', result: { status: 'AVAILABLE' } });
+        });
+
+        it('a pasted version is not refused for a session moved ahead that was started on an earlier day', async () => {
+            const { athlete, early, sunday } = await movedAheadOnSaturday();
+            const { coach, importPastedPlan } = await editor();
+            wiring.db = athlete.db;
+            await athlete.start('a', early);
+            wiring.db = coach.db;
+            expect(await importPastedPlan(ATHLETE, sunday, { ...threeSessions(), revision: 2 }, MON, coach.coach('plan')))
+                .toMatchObject({ kind: 'result', result: { status: 'AVAILABLE' } });
+        });
+
+        it('a pasted version is refused when the session moved ahead is started just before it commits', async () => {
+            const { athlete, early, sunday } = await movedAheadOnSaturday();
+            const { coach, importPastedPlan } = await editor();
+            const commit = coach.externalPlanService.import.bind(coach.externalPlanService);
+            vi.spyOn(coach.externalPlanService, 'import').mockImplementationOnce(async (...args) => {
+                wiring.db = athlete.db;
+                await athlete.start('a', early, { on: sunday });
+                wiring.db = coach.db;
+                return commit(...args);
+            });
+            expect(await importPastedPlan(ATHLETE, sunday, { ...threeSessions(), revision: 2 }, MON, coach.coach('plan')))
+                .toEqual({ kind: 'ahead_started' });
+        });
+
         it('a stale screen cannot start a session that a new version has replaced', async () => {
             const athlete = await athleteWith(threeSessions());
             await grantCoach();

@@ -92,6 +92,24 @@ function recordedSnapshots(row: FlatAssignment, records: LedgerExportRecords, as
 }
 
 /**
+ * Dates the session was moved away from before they arrived (a session done ahead of its day):
+ * no attempt can have happened there. A date it was later moved from on or after the day stays.
+ */
+function neverReachedDates(row: FlatAssignment, records: LedgerExportRecords, asOfDate: string): Set<string> {
+    const early = new Set<string>();
+    const reached = new Set<string>();
+    for (const event of asOfEvents(row, records, asOfDate)) {
+        const item = event.assignments.find(assignment => assignment.sessionId === row.sessionId);
+        const previous = event.previous.find(assignment => assignment.sessionId === row.sessionId);
+        // Where the session was is the date it left; `movedFrom` can be an old one a restore brought back.
+        const left = previous?.date ?? item?.movedFrom;
+        if (!item || !left || left === item.date) continue;
+        (left > event.changedOn ? early : reached).add(left);
+    }
+    return new Set([...early].filter(date => !reached.has(date) && date !== row.date));
+}
+
+/**
  * Every date this session was ever assigned, including each date it was moved from. `null` when a
  * move is not fully recorded: a moved snapshot (or this row) without `movedFrom` was saved before
  * the from-date was recorded, a moved row has no history at all, the revision's history was
@@ -105,7 +123,9 @@ function sessionDates(row: FlatAssignment, records: LedgerExportRecords, asOfDat
     const unknownPrior = asOfEvents(row, records, asOfDate).some(event => !hasRecordedPrevious(event));
     const moves = [...snapshots, row].filter(item => item.status === 'moved');
     if (moves.length > 0 && (truncated || unknownPrior || snapshots.length === 0 || moves.some(item => !item.movedFrom))) return null;
-    return [...snapshots, row].flatMap(item => [item.date, ...(item.movedFrom ? [item.movedFrom] : [])]);
+    const never = neverReachedDates(row, records, asOfDate);
+    return [...snapshots, row].flatMap(item => [item.date, ...(item.movedFrom ? [item.movedFrom] : [])])
+        .filter(date => !never.has(date));
 }
 
 /**

@@ -160,6 +160,10 @@ export function ExternalPlanImport({ userId, onImported, preferences, coach }: E
                     setPhase({ ...preview, notice: `The athlete already started something today, so the new plan can start on ${outcome.effectiveFrom}. Check it and import again.` });
                     return;
                 }
+                if (outcome.kind === 'ahead_started') {
+                    setPhase({ ...preview, notice: 'The athlete has started a session they moved ahead of this plan. A pasted plan does not keep moved sessions. Edit the plan instead, which keeps that session.' });
+                    return;
+                }
                 result = outcome.result;
             } catch (error: unknown) {
                 if (isAccessError(error)) onAccessError?.(error);

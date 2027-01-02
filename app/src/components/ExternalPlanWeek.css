@@ -13,16 +13,20 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto repeat(var(--week-rows, 1), auto) auto;
+  column-gap: 0.3rem;
 }
 
+/* Each day is a column whose session rows line up across the week. */
 .external-week-day {
   display: grid;
-  grid-template-columns: 5.5rem 1fr;
-  gap: 0.6rem;
-  padding: 0.5rem 0.6rem;
+  grid-row: span calc(var(--week-rows, 1) + 2);
+  grid-template-rows: subgrid;
+  row-gap: 0.35rem;
+  min-width: 0;
+  padding: 0.4rem 0.25rem;
   border-radius: 8px;
   border: 1px solid transparent;
 }
@@ -30,6 +34,15 @@
 .external-week-day.is-today {
   background: rgba(96, 165, 250, 0.07);
   border-color: rgba(96, 165, 250, 0.25);
+}
+
+.external-week-day.is-drop-valid {
+  border: 1px dashed #6ee7b7;
+}
+
+.external-week-day.is-drop-invalid {
+  border: 1px dashed #f87171;
+  cursor: not-allowed;
 }
 
 .external-week-daylabel {
@@ -48,9 +61,17 @@
 }
 
 .external-week-daybody {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+  display: grid;
+  grid-row: span var(--week-rows, 1);
+  grid-template-rows: subgrid;
+  row-gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.external-week-dayfoot {
   min-width: 0;
 }
 
@@ -63,12 +84,67 @@
 
 .external-week-session {
   display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  padding: 0.4rem 0.5rem;
+  flex-direction: column;
+  gap: 0.35rem;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-wrap: anywhere;
+}
+
+.external-week-sessionhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 1.5rem;
+}
+
+.external-week-drag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.external-week-session-item {
+  position: relative;
+  min-width: 0;
+}
+
+.external-week-session-item.is-dragged {
+  opacity: 0.55;
+}
+
+.external-week-session-item.has-drop-before::before,
+.external-week-day.has-drop-end .external-week-dayfoot::before {
+  content: '';
+  display: block;
+  height: 3px;
+  margin-bottom: 0.2rem;
+  border-radius: 2px;
+  background: #6ee7b7;
+}
+
+.external-week-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.external-week-drop-message {
+  margin: 0;
+  font-size: 0.79rem;
+  color: #fca5a5;
 }
 
 .external-week-session.status-dropped,
@@ -82,12 +158,6 @@
   flex-direction: column;
   min-width: 0;
   flex: 1;
-}
-
-.external-week-session-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
 }
 
 .external-week-title {
@@ -107,6 +177,13 @@
   flex-wrap: wrap;
 }
 
+.external-week-session-actions button,
+.external-week-proposal-actions button,
+.external-week-daypicker button {
+  min-height: var(--touch-target-min, 44px);
+  min-width: var(--touch-target-min, 44px);
+}
+
 .external-week-view-btn {
   background: rgba(56, 189, 248, 0.12);
   border: 1px solid rgba(56, 189, 248, 0.35);
@@ -115,14 +192,14 @@
   cursor: pointer;
   font-size: 0.78rem;
   font-weight: 500;
-  padding: 0.3rem 0.6rem;
-  white-space: nowrap;
+  padding: 0.3rem 0.4rem;
 }
 
 .external-week-view-btn:hover {
   background: rgba(56, 189, 248, 0.22);
 }
 
+.external-week-move-btn,
 .external-week-missed-btn,
 .external-week-accept,
 .external-week-alt,
@@ -137,6 +214,7 @@
   padding: 0.3rem 0.6rem;
 }
 
+.external-week-move-btn:hover,
 .external-week-missed-btn:hover,
 .external-week-accept:hover,
 .external-week-alt:hover,
@@ -151,7 +229,7 @@
 }
 
 .external-week-details {
-  margin-top: 0.15rem;
+  margin-top: 0.75rem;
   padding: 0.75rem 0.85rem;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.02);
@@ -160,8 +238,16 @@
 
 .external-week-details-header {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-bottom: 0.5rem;
+}
+
+.external-week-details-header h4 {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 .external-week-details .external-prescription h5,
@@ -327,11 +413,57 @@
   border: 1px solid rgba(248, 113, 113, 0.3);
 }
 
-@media (max-width: 640px) {
+.external-week-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.external-week-dialog {
+  width: min(28rem, 100%);
+  box-sizing: border-box;
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--surface-card);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.external-week-dialog h4 {
+  margin: 0 0 0.75rem;
+}
+
+.external-week-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.external-week-field select {
+  min-height: var(--touch-target-min, 44px);
+  width: 100%;
+}
+
+.external-week-dialog button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Seven columns narrower than this break words mid-way, so days stack instead. */
+@media (max-width: 1023px) {
+  .external-week-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
   .external-week-day {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
     padding: 0.6rem;
   }
 
@@ -341,16 +473,8 @@
     align-items: baseline;
   }
 
-  .external-week-session {
+  .external-week-daybody {
+    display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-    padding: 0.6rem;
-  }
-
-  .external-week-session-actions {
-    width: 100%;
-    justify-content: flex-start;
-    gap: 0.4rem;
   }
 }

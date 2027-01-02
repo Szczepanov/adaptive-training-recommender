@@ -14,6 +14,8 @@ import { estimateAuthoredSessionSystemicCost } from '../engine/authoredSessionGa
 import type { DailyLedgerResult } from '../engine/dailyLedger';
 import { proposeBundlePlacement, type BundlePlacementProposal, type IntradayBundleMember, type ResolvedWindowBinding } from '../engine/intradayBundlePlacement';
 import { externalPlanService, type ExternalPlanService } from './externalPlanService';
+import { annotateDayOrder, sortDaySessions } from '../planShift/dayOrder';
+import { resolvePreStartPlan } from './preStartPlan';
 import { computeContentHash } from './externalPlanService';
 // M3.6: an active plan may be any supported schema version -- resolvePlacement and most
 // downstream session handling read envelope fields shared by every version. ADR-0035 adds
@@ -29,6 +31,8 @@ export interface ActiveExternalPlan {
     placement: ExternalPlanPlacement | null;
     /** Every session resolved to a date, overlay applied. */
     placed: readonly PlacedSession[];
+    /** The occupancy `placed` was resolved with: resolving new dates without it can show other ones. */
+    fixedActivities?: readonly FixedActivity[];
     /**
      * #1172: set only for callers that opt in with `degradeInvalidPlacement`. The stored
      * overlay is unreadable, so `placement` is null and `placed` uses the plan's own dates.
@@ -397,9 +401,9 @@ export function governedPlanDays(
     };
 }
 
-/** Every placed session (any status) on each day, taken only from that day's governing plan. */
+/** Every placed session (any status) on each day, taken only from that day's governing plan, in day order. */
 export function governedPlacedSessions(days: readonly GovernedPlanDay[]): PlacedSession[] {
-    return days.flatMap(day => day.active?.placed.filter(item => item.date === day.date) ?? []);
+    return days.flatMap(day => sortDaySessions(day.active?.placed.filter(item => item.date === day.date) ?? []));
 }
 
 /** Authored rest days (ADR-0035) in the window, each read from the plan governing that date. */
@@ -432,6 +436,9 @@ export function governingPlanTitles(days: readonly GovernedPlanDay[]): string[] 
  *
  * `supersededFrom` is also an effective-from boundary, not documentation: a newly imported
  * revision must never be used to recompute a date before the athlete said it takes effect.
+ * The one exception is a fallback (`preStartPlan.ts`): a session the athlete moved into the
+ * days before a plan's first day is shown there when no plan otherwise governs that date.
+ *
  * Immutable activation history is date-aware: among effective activations, the resolver uses
  * the newest revision whose own plan horizon covers the requested date, so a successor that
  * starts later cannot erase the still-covering predecessor before its own horizon begins.
@@ -579,13 +586,33 @@ export class ActiveExternalPlanService {
                     header,
                     plan: revision.data,
                     placement,
-                    placed: resolvePlacement(revision.data, placement, { fixedActivities }),
+                    placed: annotateDayOrder(resolvePlacement(revision.data, placement, { fixedActivities }), revision.data, placement),
+                    fixedActivities,
                     ...(overlayInvalid ? { placementOverlayInvalid: true as const } : {}),
                 });
                 break;
             }
         }
-        if (candidates.length === 0) return { status: 'MISSING' };
+        if (candidates.length === 0) {
+            // A fallback only: a date some plan already governs is never reconsidered.
+            const preStart = await resolvePreStartPlan(
+                headerStates.flatMap(state => state.status === 'AVAILABLE' ? [state.data] : []),
+                { userId, date, fixedActivities, degradeInvalidPlacement: options.degradeInvalidPlacement === true },
+                {
+                    activations: planId => cache
+                        ? read(cache.activations, planId, () => this.plans.getActivationState(userId, planId))
+                        : this.plans.getActivationState(userId, planId),
+                    revision: (planId, revision) => cache
+                        ? read(cache.revisions, `${planId}:${revision}`, () => this.plans.getRevisionState(userId, planId, revision))
+                        : this.plans.getRevisionState(userId, planId, revision),
+                    placement: (planId, revision) => cache
+                        ? read(cache.placements, `${planId}:${revision}`, () => this.plans.getPlacementState(userId, planId, revision))
+                        : this.plans.getPlacementState(userId, planId, revision),
+                });
+            if (!preStart) return { status: 'MISSING' };
+            if ('status' in preStart) return preStart;
+            candidates.push(preStart);
+        }
         candidates.sort((left, right) => right.header.importedAt.localeCompare(left.header.importedAt)
             || right.header.planId.localeCompare(left.header.planId));
         const active = candidates[0];

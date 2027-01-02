@@ -54,6 +54,10 @@ describe('PlanEditor', () => {
         expect(html).toContain('Add session on Tue 2027-01-05');
     });
 
+    it('says the first day the athlete sees, not an effective date before the plan starts', () => {
+        expect(render(syntheticDraft({ effectiveFrom: '2027-01-01' }))).toContain('Starts for the athlete on Mon 2027-01-04.');
+    });
+
     it('names sessions that had no free day', () => {
         expect(render(syntheticDraft({ unplaced: ['Synthetic row'] }))).toContain('not in this version: Synthetic row');
     });

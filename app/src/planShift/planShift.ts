@@ -9,6 +9,7 @@ import { occupiesDate, resolveRestDatesByDate, type PlacedSession } from '../eng
 import type { ExternalPlacementAssignment, ExternalPlanPlacement, ExternalWeekday } from '../engine/models';
 import type { AnyExternalTrainingPlan } from '../sessions/externalPlanV2';
 import { addDaysToLocalDateString, getDayDiff } from '../utils/localDate';
+import { annotateDayOrder, compareDefaultOrder, sortDaySessions, withoutOrder, type DayOrderedSession } from './dayOrder';
 
 export const LONG_GAP_DAYS = 7;
 export const MAX_DAYS_PAST_PLAN = 14;
@@ -28,6 +29,11 @@ export interface PlanShiftInput {
     overlay: ExternalPlanPlacement | null;
     placed: readonly PlacedSession[];
     effectiveFrom: string;
+    /**
+     * Sessions the athlete moved ahead of this revision's first day. They were shown although they
+     * are dated before `effectiveFrom`; nothing else that early was.
+     */
+    movedAhead?: ReadonlySet<string>;
     nextEffectiveFrom: string | null;
     today: string;
     /** A restart: the first missed group lands on or after this date and a long gap is ignored. */
@@ -52,10 +58,14 @@ const isOpen = (item: PlacedSession): boolean => item.status === 'planned' || it
 const isGoverned = (input: Pick<PlanShiftInput, 'nextEffectiveFrom'>, date: string): boolean =>
     input.nextEffectiveFrom === null || date < input.nextEffectiveFrom;
 
+/** Whether this revision has shown the session on its date. */
+const wasShown = (input: Pick<PlanShiftInput, 'effectiveFrom' | 'movedAhead'>, item: PlacedSession): boolean =>
+    item.date >= input.effectiveFrom || input.movedAhead?.has(item.session.id) === true;
+
 /** Open movable sessions before `today` with no record of being started or done. */
-export function missedSessions(input: Pick<PlanShiftInput, 'placed' | 'effectiveFrom' | 'today' | 'evidence'>): PlacedSession[] {
+export function missedSessions(input: Pick<PlanShiftInput, 'placed' | 'effectiveFrom' | 'movedAhead' | 'today' | 'evidence'>): PlacedSession[] {
     return input.placed.filter(item => isOpen(item) && !isFixed(item)
-        && item.date < input.today && item.date >= input.effectiveFrom
+        && item.date < input.today && wasShown(input, item)
         && input.evidence.get(item.session.id) !== 'started' && input.evidence.get(item.session.id) !== 'completed');
 }
 
@@ -121,6 +131,36 @@ function crossesEvent(placed: readonly PlacedSession[], moves: ReadonlyMap<strin
     return events.some(event => [...moves].some(([from, to]) => from < event.date && to >= event.date));
 }
 
+/** True while the chosen order differs from the usual one; never for fewer than two sessions. */
+function hasChosenOrder(group: readonly DayOrderedSession[]): boolean {
+    const usual = [...group].sort(compareDefaultOrder);
+    return sortDaySessions(group).some((item, index) => item !== usual[index]);
+}
+
+/**
+ * The sessions whose `dayOrder` a shift removes (ADR-0056 decision 2). The chosen order of a
+ * moving day survives only when nothing else stays on either date; what stays behind keeps it
+ * only while there is still an order to choose.
+ */
+function releasedOrders(input: PlanShiftInput, dropped: ReadonlySet<string>, moving: ReadonlySet<string>,
+    moves: ReadonlyMap<string, string>): ReadonlySet<string> {
+    const remaining = annotateDayOrder(input.placed, input.plan, input.overlay)
+        .filter(item => occupiesDate(item.status) && !dropped.has(item.session.id));
+    const stayingOn = (date: string) => remaining.filter(item => item.date === date && !moving.has(item.session.id));
+    const released: DayOrderedSession[] = [];
+    for (const [from, to] of moves) {
+        if (from === to) continue;
+        const movers = remaining.filter(item => item.date === from && moving.has(item.session.id));
+        if (stayingOn(from).length > 0 || stayingOn(to).length > 0 || !hasChosenOrder(movers)) released.push(...movers);
+    }
+    const left = [...moves].filter(([from, to]) => from !== to).map(([from]) => from);
+    const thinned = input.placed.filter(item => dropped.has(item.session.id)).map(item => item.date);
+    for (const date of new Set([...left, ...thinned])) {
+        if (!hasChosenOrder(stayingOn(date))) released.push(...stayingOn(date));
+    }
+    return new Set(released.map(item => item.session.id));
+}
+
 /**
  * Every session this revision still shows from its effective date on, pinned. Unmoved sessions keep their date and
  * status, so a later change of occupancy cannot make them drift.
@@ -128,12 +168,17 @@ function crossesEvent(placed: readonly PlacedSession[], moves: ReadonlyMap<strin
 function pinAssignments(input: PlanShiftInput, dropped: ReadonlySet<string>, moving: ReadonlySet<string>, moves: ReadonlyMap<string, string>): ExternalPlacementAssignment[] {
     const existing = input.overlay?.assignments ?? [];
     const placedById = new Map(input.placed.map(item => [item.session.id, item]));
+    const released = releasedOrders(input, dropped, moving, moves);
     const next = (item: PlacedSession, current?: ExternalPlacementAssignment): ExternalPlacementAssignment => {
         const sessionId = item.session.id;
         if (dropped.has(sessionId)) return { sessionId, date: item.date, status: 'dropped' };
         const to = moving.has(sessionId) ? moves.get(item.date) : undefined;
-        if (to && to !== item.date) return { sessionId, date: to, status: 'moved', movedFrom: item.date };
-        return current ?? { sessionId, date: item.date, status: item.status };
+        if (to && to !== item.date) {
+            const order = current?.dayOrder !== undefined && !released.has(sessionId) ? { dayOrder: current.dayOrder } : {};
+            return { sessionId, date: to, status: 'moved', movedFrom: item.date, ...order };
+        }
+        if (current) return released.has(sessionId) ? withoutOrder(current) : current;
+        return { sessionId, date: item.date, status: item.status };
     };
     const assigned = new Set(existing.map(item => item.sessionId));
     return [
@@ -163,7 +208,7 @@ export function planShift(input: PlanShiftInput): ShiftResult {
     const dropped = new Set(missed.filter(item => item.session.placement.ifMissed === 'drop').map(item => item.session.id));
     const firstMoving = missed.filter(item => !dropped.has(item.session.id)).map(item => item.date).sort()[0];
     const movable = firstMoving === undefined ? [] : input.placed.filter(item => isOpen(item) && !isFixed(item)
-        && item.date >= firstMoving && isGoverned(input, item.date) && !dropped.has(item.session.id) && !input.evidence.has(item.session.id));
+        && item.date >= firstMoving && wasShown(input, item) && isGoverned(input, item.date) && !dropped.has(item.session.id) && !input.evidence.has(item.session.id));
     const moves = moveGroups(input, [...new Set(movable.map(item => item.date))].sort(), slotTest(input));
     if (!moves) return { kind: 'paused', reason: 'no_room', missedSince };
     if (crossesEvent(input.placed, moves)) return { kind: 'paused', reason: 'event', missedSince };

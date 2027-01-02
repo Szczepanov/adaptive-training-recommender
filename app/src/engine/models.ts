@@ -597,6 +597,10 @@ export interface ExternalPlacementAssignment {
      * date shifted it). Absent on moves saved before it was recorded. Lets the ledger export tell
      * where an earlier attempt could have happened. */
     movedFrom?: string;
+    /** Position among the sessions sharing this date, written only when the athlete chose an order
+     * other than the default (`planShift/dayOrder.ts`). Older open clients reject unknown
+     * assignment keys, so it is omitted whenever the default order already says the same. */
+    dayOrder?: number;
 }
 
 /** The mutable overlay. Rescheduling writes here, never to the stored revision. */

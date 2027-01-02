@@ -1,12 +1,14 @@
 /** Everything the automatic shift decides from, read once (ADR-0055). */
 import { occupiesDate } from '../engine/externalPlacement';
 import type { DataState } from '../engine/dataState';
-import type { ExternalPlanHeader, ExternalWeekday, FixedActivity } from '../engine/models';
+import type { ExternalWeekday, FixedActivity } from '../engine/models';
 import { activeExternalPlanService, planEndDate, type ActiveExternalPlan } from '../services/activeExternalPlanService';
 import { externalPlanService } from '../services/externalPlanService';
 import { planViewFixedActivityWindow } from '../services/externalPlanSupersession';
+import { firstDayOf, isPreStartDate } from '../services/preStartWindow';
 import { fixedActivityService } from '../services/fixedActivityService';
 import { addDaysToLocalDateString } from '../utils/localDate';
+import { sortDaySessions } from './dayOrder';
 import { MAX_DAYS_PAST_PLAN, missedSessions, planShift, type PlanShiftInput, type ShiftResult } from './planShift';
 import type { PlacementMeta } from './placementMeta';
 import { executionEvidence, readExecutions, unexplainedSessions } from './shiftEvidence';
@@ -33,6 +35,15 @@ export type ShiftStateRead =
 export const missedAnswerKey = (sessionId: string, date: string): string => `${sessionId}@${date}`;
 
 const INCOMPLETE = { kind: 'incomplete' } as const;
+
+/** Sessions a saved entry holds in the days before the plan's first day, done or not. */
+const preStartAssignments = (active: ActiveExternalPlan) => (active.placement?.assignments ?? [])
+    .filter(item => occupiesDate(item.status) && isPreStartDate(firstDayOf(active.header), item.date));
+
+const preStartDates = (active: ActiveExternalPlan): string[] => preStartAssignments(active).map(item => item.date);
+
+const earliestOf = (first: string, others: readonly string[]): string =>
+    others.reduce((earliest, date) => date < earliest ? date : earliest, first);
 const valuesOf = <T>(state: DataState<T[]>): T[] | null =>
     state.status === 'AVAILABLE' ? state.data : state.status === 'MISSING' ? [] : null;
 
@@ -65,22 +76,42 @@ export async function readUpcomingPlan(userId: string, today: string): Promise<D
     const headers = await Promise.all(planIds.data.map(id => externalPlanService.getHeaderState(userId, id)));
     const unavailable = headers.find(state => state.status === 'UNAVAILABLE');
     if (unavailable) return unavailable;
-    const [next] = headers.flatMap(state => state.status === 'AVAILABLE' && startOf(state.data) > today ? [state.data] : [])
+    const [next] = headers.flatMap(state => state.status === 'AVAILABLE' && firstDayOf(state.data) > today ? [state.data] : [])
         .sort((left, right) => right.importedAt.localeCompare(left.importedAt));
     if (!next) return { status: 'MISSING' };
-    const fixed = await shownFixedActivities(userId, startOf(next));
+    const fixed = await shownFixedActivities(userId, firstDayOf(next));
     if (!fixed) return { status: 'UNAVAILABLE', operation: 'read fixed activities', retryable: true };
-    const state = await activeExternalPlanService.getActivePlanState(userId, startOf(next), fixed);
+    const state = await activeExternalPlanService.getActivePlanState(userId, firstDayOf(next), fixed);
     const isNext = state.status !== 'AVAILABLE' || (state.data.plan.planId === next.planId && state.data.plan.revision === next.revision);
-    return isNext ? state : { status: 'MISSING' };
+    if (!isNext) return { status: 'MISSING' };
+    return state.status === 'AVAILABLE' && await isAlreadyCurrent(userId, today, state.data) ? { status: 'MISSING' } : state;
 }
 
-/** The first date a header's revision is shown on. */
-export const startOf = (header: Pick<ExternalPlanHeader, 'supersededFrom' | 'startDate'>): string =>
-    header.supersededFrom && header.supersededFrom > header.startDate ? header.supersededFrom : header.startDate;
+/** A session moved ahead of the start makes that revision current already; it is not also upcoming. */
+async function isAlreadyCurrent(userId: string, today: string, next: ActiveExternalPlan): Promise<boolean> {
+    if (!preStartDates(next).some(date => date <= today)) return false;
+    const current = await currentPlan(userId, today);
+    return current.status === 'AVAILABLE' && current.data.plan.planId === next.plan.planId
+        && current.data.plan.revision === next.plan.revision;
+}
+
+/**
+ * The open moved-ahead sessions this revision still answers for: those on a date the resolver
+ * gives to it. A date another revision or plan governs is theirs. Null when that cannot be read.
+ */
+async function movedAhead(userId: string, active: ActiveExternalPlan): Promise<ReadonlySet<string> | null> {
+    const open = preStartAssignments(active).filter(item => item.status === 'planned' || item.status === 'moved');
+    const states = await Promise.all(open.map(item => activeExternalPlanService.getActivePlanState(userId, item.date)));
+    if (states.some(state => state.status !== 'AVAILABLE' && state.status !== 'MISSING')) return null;
+    return new Set(open.filter((_, index) => {
+        const state = states[index];
+        return state.status === 'AVAILABLE' && state.data.plan.planId === active.plan.planId
+            && state.data.plan.revision === active.plan.revision;
+    }).map(item => item.sessionId));
+}
 
 /** When this revision took over and when another one will: dates outside belong to other plans. */
-async function effectiveRange(userId: string, active: ActiveExternalPlan, today: string): Promise<{ from: string; until: string | null; otherPlanFrom: string | null } | null> {
+async function effectiveRange(userId: string, active: ActiveExternalPlan, today: string): Promise<{ from: string; ahead: ReadonlySet<string>; until: string | null; otherPlanFrom: string | null } | null> {
     const { header } = active;
     const [activations, planIds] = await Promise.all([
         externalPlanService.getActivationState(userId, header.planId), externalPlanService.listPlanIds(userId)]);
@@ -88,13 +119,15 @@ async function effectiveRange(userId: string, active: ActiveExternalPlan, today:
     const [newest, ...others] = await Promise.all([header.planId, ...planIds.data.filter(id => id !== header.planId)]
         .map(id => externalPlanService.getHeaderState(userId, id)));
     if ([newest, ...others].some(state => state.status === 'UNAVAILABLE')) return null;
-    // A newer revision may be in effect already although its first week comes later.
-    const starts = [...activations.data.map(item => item.effectiveFrom), ...(newest.status === 'AVAILABLE' ? [startOf(newest.data)] : [])];
+    // A newer revision may be in effect already although its first week comes later. An older one
+    // never takes over again, even when it takes effect after a date this one shows early.
+    const starts = [...activations.data.filter(item => item.revision > header.revision).map(item => item.effectiveFrom),
+        ...(newest.status === 'AVAILABLE' && newest.data.revision !== header.revision ? [firstDayOf(newest.data)] : [])];
     const otherStarts: string[] = [];
     let from = header.supersededFrom ?? header.startDate;
     for (const other of others) {
         if (other.status !== 'AVAILABLE') continue;
-        const start = startOf(other.data);
+        const start = firstDayOf(other.data);
         // The newest import wins the dates both cover, but running late must not hide a plan that follows.
         if (other.data.importedAt <= header.importedAt) {
             if (start > planEndDate(active.plan)) otherStarts.push(start);
@@ -105,7 +138,9 @@ async function effectiveRange(userId: string, active: ActiveExternalPlan, today:
         else if (end < today && end >= from) from = addDaysToLocalDateString(end, 1);
     }
     const firstAfterToday = (dates: string[]) => dates.filter(date => date > today).sort()[0] ?? null;
-    return { from, until: firstAfterToday([...starts, ...otherStarts]), otherPlanFrom: firstAfterToday(otherStarts) };
+    const ahead = await movedAhead(userId, active);
+    if (!ahead) return null;
+    return { from, ahead, until: firstAfterToday([...starts, ...otherStarts]), otherPlanFrom: firstAfterToday(otherStarts) };
 }
 
 export async function readShiftState(userId: string, today: string,
@@ -119,18 +154,19 @@ export async function readShiftState(userId: string, today: string,
 async function readStateOf(userId: string, today: string, active: ActiveExternalPlan,
     options: { askAboutActivities?: boolean; notDone?: ReadonlySet<string> }): Promise<ShiftStateRead> {
     const horizon = addDaysToLocalDateString(planEndDate(active.plan), MAX_DAYS_PAST_PLAN);
+    const firstDate = earliestOf(active.plan.startDate < today ? active.plan.startDate : today, preStartDates(active));
     const [range, meta, fixedState, executions] = await Promise.all([
         effectiveRange(userId, active, today),
         active.placement ? externalPlanService.getPlacementMeta(userId, active.placement) : null,
-        fixedActivityService.getActivitiesInRangeState(userId, active.plan.startDate < today ? active.plan.startDate : today, horizon),
-        readExecutions(userId, active.plan.startDate, today),
+        fixedActivityService.getActivitiesInRangeState(userId, firstDate, horizon),
+        readExecutions(userId, firstDate, today),
     ]);
     const fixed = valuesOf(fixedState);
     if (!range || !fixed || !executions) return INCOMPLETE;
 
     const evidence = executionEvidence(executions, active.plan.planId);
     const input = {
-        plan: active.plan, overlay: active.placement, placed: active.placed, effectiveFrom: range.from, nextEffectiveFrom: range.until,
+        plan: active.plan, overlay: active.placement, placed: active.placed, effectiveFrom: range.from, movedAhead: range.ahead, nextEffectiveFrom: range.until,
         // A past activity still held its day, whether or not it was done.
         today, blockedDates: new Set(fixed.filter(item => !item.isCompleted || item.date < today).map(item => item.date)),
         evidence, previousMissedSince: meta?.autoShift?.missedSince ?? null,
@@ -157,5 +193,5 @@ export const decideShift = (state: ShiftState, trainingDays: readonly ExternalWe
     planShift({ ...state.input, trainingDays, ...(startOn ? { startOn } : {}) });
 
 /** Sessions still to do on a date. */
-export const openSessionsOn = (state: ShiftState, date: string): ActiveExternalPlan['placed'] => state.active.placed.filter(item =>
-    item.date === date && occupiesDate(item.status) && item.status !== 'completed' && state.input.evidence.get(item.session.id) !== 'completed');
+export const openSessionsOn = (state: ShiftState, date: string): ActiveExternalPlan['placed'] => sortDaySessions(state.active.placed.filter(item =>
+    item.date === date && occupiesDate(item.status) && item.status !== 'completed' && state.input.evidence.get(item.session.id) !== 'completed'));

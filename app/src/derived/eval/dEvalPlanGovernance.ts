@@ -1,4 +1,5 @@
 import { getLocalDateString } from '../../utils/localDate.ts';
+import { firstDayOf, isPreStartDate } from '../../services/preStartWindow.ts';
 import { parseUtcTimestampMs } from './dEvalCriteria.ts';
 import type { DEvalRawPlanRevision } from './dEvalRawLedger.ts';
 
@@ -10,10 +11,15 @@ export type PlanGovernance = (date: string) => DEvalRawPlanRevision | null;
  * plans, the most recently imported. A revision imported after the date (or after `asOfMs`, when
  * an instant cutoff is supplied) never governed it, because the criteria use the assignments as
  * they stood at that cutoff. Results are memoized per date.
+ *
+ * Also mirrors the fallback in `preStartPlan.ts`: when nothing governs a date, a plan whose
+ * newest revision starts within the following six days governs it if `isPlacedOn` reports that
+ * a saved placement puts a session exactly there.
  */
 export function createPlanGovernance(
     revisions: Iterable<DEvalRawPlanRevision>,
     asOfMs: number | null = null,
+    isPlacedOn: (revision: DEvalRawPlanRevision, date: string) => boolean = () => false,
 ): PlanGovernance {
     const dated = [...revisions].flatMap(revision => {
         const importedMs = parseUtcTimestampMs(revision.importedAt);
@@ -38,8 +44,24 @@ export function createPlanGovernance(
                 byPlan.set(revision.planId, { revision, importedMs });
             }
         }
-        return [...byPlan.values()].sort((a, b) =>
-            b.importedMs - a.importedMs || b.revision.planId.localeCompare(a.revision.planId))[0]?.revision ?? null;
+        return mostRecent([...byPlan.values()]) ?? resolvePreStart(date);
+    };
+
+    const mostRecent = (items: { revision: DEvalRawPlanRevision; importedMs: number }[]) => items.sort((a, b) =>
+        b.importedMs - a.importedMs || b.revision.planId.localeCompare(a.revision.planId))[0]?.revision ?? null;
+
+    const resolvePreStart = (date: string): DEvalRawPlanRevision | null => {
+        const newest = new Map<string, { revision: DEvalRawPlanRevision; importedMs: number }>();
+        for (const { revision, importedMs, importedOn } of dated) {
+            if (importedOn > date) continue;
+            if (revision.revision > (newest.get(revision.planId)?.revision.revision ?? 0)) {
+                newest.set(revision.planId, { revision, importedMs });
+            }
+        }
+        return mostRecent([...newest.values()].filter(({ revision }) => {
+            const { startDate, effectiveFrom } = revision.horizon;
+            return isPreStartDate(firstDayOf({ startDate, supersededFrom: effectiveFrom }), date) && isPlacedOn(revision, date);
+        }));
     };
 
     return date => {

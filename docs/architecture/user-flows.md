@@ -434,11 +434,24 @@ week architecture.
 
 When an imported plan exists, the screen presents both:
 
-* the coach-authored plan (`ExternalPlanWeek`), including supported move/replace flows; and
+* the coach-authored plan (`ExternalPlanWeek`), including athlete moves and the missed/replace flow; and
 * the AI adaptive forecast (`WeekAheadStrip`).
 
 Without an active imported plan, the evergreen/adaptive forecast remains available and the
 screen offers plan import/revision. The screen also renders schedule-overlay context.
+
+**The week.** Seven days from today are columns (a vertical list below 1024px). Rows are only the
+order of sessions within a day: one row, or more when a day holds several. A screen reader hears
+the day and "session 1 of 2" on each. Expanded workout details open at full width below the week.
+
+**Moving a session** ([ADR-0056](../adr/0056-athlete-session-moves-and-day-order.md)). Each open,
+movable, not started session dated today or later has a **Move** button and a drag handle. The panel
+chooses the day, the position on an occupied day, and an optional reason. Dragging shows where the
+session would land, or why it cannot; Escape and a cancelled pointer abandon it. Both save the same
+way, to the plan that governs the session, which may be a plan that has not started yet. The result
+is announced in a status line and focus returns to the session. A change of order alone is not a
+date move. The order is the same on Home and in the outlook. A session moved before a plan's first
+day appears on that day, and can be started there, when no other plan governs it.
 
 A revision may declare which earlier sessions its sessions replace (`replacesSessionId`). The
 import preview lists each declared replacement under the calendar and authority preflight, as a
@@ -679,6 +692,8 @@ clears itself if access has ended.
 memory and publishes a new immutable revision, effective today or, when the athlete has already started
 something today, tomorrow. Publishing is refused when the plan changed since it was opened. While a newer
 version or a first plan has not started yet, **Edit next plan** opens that one and keeps its start date.
+A draft with a session the athlete moved ahead of the start begins whole weeks earlier, with the
+same absolute dates ([ADR-0056](../adr/0056-athlete-session-moves-and-day-order.md)).
 
 **Athlete.** `PlanNotice` is the single line on Home for coach changes, moved sessions (**I did it**), the
 "Did you do…?" question and a paused plan. `CoachAccessSection` in Preferences lists who has access and what
@@ -710,7 +725,7 @@ moving an input across an authority boundary.
 | Training Setup | Hard setup/constraint writes, including immediate-persist controls |
 | Coach Preferences | Preference/connection/planning-intent edits with explicit save/reset where applicable |
 | Data | Mostly read/export; Activities includes explicit corrective writes |
-| Plan | Imported-plan creation/revision and supported move/replace operations |
+| Plan | Imported-plan creation/revision; athlete moves, day order and missed-session replacement in the placement overlay |
 | My athletes | Writes to the athlete's goals, setup, maxes, schedule and plan, each with a `coach_changes` record in the same commit |
 | Automatic shift | The athlete's placement overlay, its history and `placement_meta`, from the athlete's own app |
 | Sessions | Template lifecycle plus `SessionExecution`/performed evidence |

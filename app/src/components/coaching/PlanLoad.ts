@@ -2,8 +2,9 @@
 import { coachingSettingsService, effectiveCoachingSettings } from '../../coaching/coachingSettingsService';
 import { isSamePlan, openPlanForEditing, type EditablePlan } from '../../coaching/planPublishing';
 import { PlanRebaseError } from '../../planShift/rebasePlan';
+import { firstDayOf } from '../../services/preStartWindow';
 import type { ShiftPauseReason } from '../../planShift/planShift';
-import { decideShift, readShiftState, readUpcomingState, startOf, type ShiftState } from '../../planShift/shiftState';
+import { decideShift, readShiftState, readUpcomingState, type ShiftState } from '../../planShift/shiftState';
 import { deniedError, isAccessError } from './PlanErrors';
 
 export type AthletePlanLoad =
@@ -29,7 +30,7 @@ export async function loadAthletePlan(athleteId: string, today: string): Promise
         if (read.kind === 'incomplete' || later.kind === 'incomplete') return { kind: 'error' };
         const state = read.kind === 'ready' ? read.state : null;
         const upcoming = later.kind === 'ready'
-            ? { state: later.state, startsOn: startOf(later.state.active.header), isNewVersion: isSamePlan(state, later.state) } : null;
+            ? { state: later.state, startsOn: firstDayOf(later.state.active.header), isNewVersion: isSamePlan(state, later.state) } : null;
         if (!state || upcoming?.isNewVersion) return { kind: 'ready', state, upcoming, paused: null };
         const { autoShiftEnabled, trainingDays } = effectiveCoachingSettings(settings);
         const shift = autoShiftEnabled ? decideShift(state, trainingDays) : null;

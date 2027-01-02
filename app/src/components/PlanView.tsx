@@ -1,5 +1,4 @@
 import type { PlacementReason } from '../ledger/models';
-import { withPlacementReason } from './placementReason';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   activeExternalPlanService,
@@ -10,16 +9,18 @@ import {
   type ActiveExternalPlan,
   type GovernedPlanDay,
 } from '../services/activeExternalPlanService';
-import { PlacementChangedError } from '../planShift/errors';
+import { PlacementChangedError, SessionStartedError, placementFailureMessage } from '../planShift/errors';
+import { usePlanMoves } from './usePlanMoves';
+import {
+  chosenDateAssignments, confirmedAssignments, datesClosedTo, proposeGovernedReplacement, readStartedKeys, savePlanPlacement,
+} from './planViewPlacement';
 import { externalPlanService } from '../services/externalPlanService';
 import { fixedActivityService } from '../services/fixedActivityService';
 import { planBlockService } from '../services/planBlockService';
 import { garminConnectionService } from '../services/garminConnectionService';
 import { decisionComposer } from '../engine/composer';
 import {
-  applyConfirmedProposal,
   occupiesDate,
-  proposeReplacement,
   type ReplacementProposal,
 } from '../engine/externalPlacement';
 import { critiqueExternalWeek, type ExternalWeekCritique } from '../engine/externalCritique';
@@ -37,7 +38,6 @@ import {
 import { addDaysToLocalDateString, getLocalDateString } from '../utils/localDate';
 import type {
   ExternalPlacementAssignment,
-  ExternalPlanPlacement,
   FixedActivity,
   DailyDecisionInput,
   NextDayPotentialPlan,
@@ -125,12 +125,17 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
     repairAction?: ErrorRepairAction;
   } | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
+  // Sessions of the shown plans with an execution today: they cannot be moved.
+  const [startedKeys, setStartedKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [showImport, setShowImport] = useState<boolean>(false);
   // SEP-C4: the imported-plan weekly view must fail closed the same way MorningDecisionCard
   // does -- suppress workout-step detail, export, and reschedule controls while active.
   const [clinicalEscalationRequired, setClinicalEscalationRequired] = useState<boolean>(false);
 
+  // Only the latest load's read of started sessions is applied; an earlier one can answer later.
+  const latestLoad = useRef(0);
   const loadPlanData = useCallback(async () => {
+    const load = ++latestLoad.current;
     // Clear stale state on every reload attempt
     setLoading(true);
     setLoadError(null);
@@ -257,6 +262,8 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
 
       const week = weekState.status === 'AVAILABLE' ? weekState.data : [];
       const currentPlan = week[0]?.active ?? null;
+      // Not awaited: a slow read must not hold back the week, and the save refuses a started session anyway.
+      void readStartedKeys(userId, today, week).then(keys => { if (load === latestLoad.current) setStartedKeys(keys); });
       setActivePlan(currentPlan);
       setGovernedWeek(week);
 
@@ -426,8 +433,16 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
   const weekPlanTitle = useMemo(() => governingPlanTitles(governedWeek).join(' → '), [governedWeek]);
   const weekPlacedSessions = useMemo(() => governedPlacedSessions(governedWeek), [governedWeek]);
   const weekRestDates = useMemo(() => governedRestDates(governedWeek), [governedWeek]);
-  // Today's plan cannot move a session onto a date another plan or revision governs: the
-  // resolver would never show it there.
+  // Each session belongs to the plan governing its own date, which before a plan's start is
+  // not today's plan.
+  const planOn = useCallback(
+    (date: string): ActiveExternalPlan | null => governedWeek.find(day => day.date === date)?.active ?? activePlan,
+    [governedWeek, activePlan],
+  );
+  const unavailableDatesFor = useCallback((sessionDate: string): string[] => {
+    const source = planOn(sessionDate);
+    return source ? datesClosedTo(source, governedWeek) : [];
+  }, [planOn, governedWeek]);
   const datesOutsideActivePlan = useMemo(() => governedWeek
     .filter(day => day.active?.plan.planId !== activePlan?.plan.planId || day.active?.plan.revision !== activePlan?.plan.revision)
     .map(day => day.date), [governedWeek, activePlan]);
@@ -443,37 +458,10 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
 
   const handleProposeReplacement = useCallback(
     async (sessionId: string, missedDate: string): Promise<ReplacementProposal> => {
-      if (!activePlan) throw new Error('No imported plan is active.');
-      const proposal = proposeReplacement(
-        activePlan.plan,
-        activePlan.placement,
-        sessionId,
-        missedDate,
-        { fixedActivities },
-        today,
-      );
-      if (proposal.outcome !== 'rescheduled' || !proposal.date) return proposal;
-      // A move onto a date another plan or revision governs would vanish, so the athlete picks a
-      // day instead. Dates shown this week are already resolved; a carry-forward target beyond
-      // the week is resolved here before it is offered.
-      const target = proposal.date;
-      const shownDay = governedWeek.find(day => day.date === target);
-      const targetState = shownDay ? null : await activeExternalPlanService.getActivePlanState(userId, target);
-      if (targetState && targetState.status !== 'AVAILABLE' && targetState.status !== 'MISSING') {
-        return {
-          sessionId, missedDate, outcome: 'unresolved',
-          rationale: `Which plan governs ${target} could not be verified, so this session cannot move there yet.`,
-        };
-      }
-      const governing = shownDay ? shownDay.active : targetState?.status === 'AVAILABLE' ? targetState.data : null;
-      if (governing?.plan.planId !== activePlan.plan.planId || governing?.plan.revision !== activePlan.plan.revision) {
-        return {
-          sessionId, missedDate, outcome: 'unresolved',
-          rationale: `${target} belongs to another imported plan, so this session cannot move there.`,
-        };
-      }
-      return proposal;
-    }, [activePlan, fixedActivities, today, governedWeek, userId],
+      const source = planOn(missedDate);
+      if (!source) throw new Error('No imported plan is active.');
+      return proposeGovernedReplacement({ userId, source, sessionId, missedDate, today, week: governedWeek, fixedActivities });
+    }, [planOn, fixedActivities, today, governedWeek, userId],
   );
 
   // The reset card unmounts once the repaired plan reloads; focus lands on the screen heading
@@ -481,63 +469,51 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const persistAssignments = useCallback(
-    async (assignments: ExternalPlacementAssignment[], { reportError = true }: { reportError?: boolean } = {}) => {
-      if (!activePlan) return;
+    async (source: ActiveExternalPlan, assignments: ExternalPlacementAssignment[],
+      { reportError = true, isMove = true }: { reportError?: boolean; isMove?: boolean } = {}) => {
       setWriteError(null);
       try {
-        const change = { planId: activePlan.plan.planId, revision: activePlan.plan.revision, assignments };
-        // An unreadable overlay has no version to compare; resetting it replaces whatever is there.
-        await (activePlan.placementOverlayInvalid
-          ? externalPlanService.savePlacement(userId, change)
-          : externalPlanService.savePlacement(userId, change, {}, { expectedUpdatedAt: activePlan.placement?.updatedAt ?? null }));
+        await savePlanPlacement(userId, today, source, assignments, isMove);
       } catch (err) {
-        if (err instanceof PlacementChangedError) {
-          // The automatic shift or a coach changed the dates since this screen loaded.
+        if (err instanceof PlacementChangedError || err instanceof SessionStartedError) {
+          // The automatic shift, a coach or a start on another device came in since this screen loaded.
           await loadPlanData();
           onPlanChanged?.();
-          setWriteError('Your plan just changed. Check the new dates and try again.');
+          setWriteError(placementFailureMessage(err));
           throw err;
         }
         console.error('Failed to save external plan placement:', err);
         // A caller with its own error surface (the overlay reset card) reports the failure once.
-        if (reportError) setWriteError('That change could not be saved. Check your connection and try again.');
+        if (reportError) setWriteError(placementFailureMessage(err));
         throw err;
       }
       await loadPlanData();
       onPlanChanged?.();
     },
-    [activePlan, userId, loadPlanData, onPlanChanged],
+    [userId, today, loadPlanData, onPlanChanged],
   );
 
   const handleConfirmReplacement = useCallback(
     async (proposal: ReplacementProposal, reason: PlacementReason | null) => {
-      if (!activePlan) return;
-      const overlay: ExternalPlanPlacement = activePlan.placement ?? {
-        userId,
-        planId: activePlan.plan.planId,
-        revision: activePlan.plan.revision,
-        assignments: [],
-        updatedAt: '',
-      };
-      // The engine's proposal logic is unchanged; the reason is stamped on the result (Phase 3C).
-      await persistAssignments(withPlacementReason(
-        applyConfirmedProposal(overlay, proposal).assignments, proposal.sessionId, reason, proposal.missedDate,
-      ));
+      const source = planOn(proposal.missedDate);
+      if (!source) return;
+      await persistAssignments(source, confirmedAssignments(userId, source, proposal, reason));
     },
-    [activePlan, userId, persistAssignments],
+    [planOn, userId, persistAssignments],
   );
 
   const handleChooseDate = useCallback(
     async (sessionId: string, date: string, reason: PlacementReason | null, movedFrom: string) => {
-      if (!activePlan) return;
-      const existing = activePlan.placement?.assignments ?? [];
-      await persistAssignments([
-        ...existing.filter((item) => item.sessionId !== sessionId),
-        { sessionId, date, status: 'moved', reason, movedFrom },
-      ]);
+      const source = planOn(movedFrom);
+      if (!source) return;
+      await persistAssignments(source, chosenDateAssignments(source, sessionId, date, reason, movedFrom));
     },
-    [activePlan, persistAssignments],
+    [planOn, persistAssignments],
   );
+
+  const { moves, announcement } = usePlanMoves({
+    today, days: governedWeek, fixedActivities, startedKeys, persist: persistAssignments,
+  });
 
   const handlePlanImported = useCallback(() => {
     setShowImport(false);
@@ -638,6 +614,8 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
         </div>
       )}
 
+      <p className="plan-move-announcement" role="status" aria-live="polite">{announcement}</p>
+
       {loading ? (
         <div className="plan-loading-state">
           <p>{effectiveAuthorityMode === 'ledger' ? 'Loading active plan…' : 'Loading active plan & weekly forecast…'}</p>
@@ -695,7 +673,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
           {activePlan?.placementOverlayInvalid && (
             <PlacementOverlayRecoveryCard
               onReset={async () => {
-                await persistAssignments([], { reportError: false });
+                await persistAssignments(activePlan, [], { reportError: false, isMove: false });
                 headingRef.current?.focus();
               }}
               disabled={clinicalEscalationRequired}
@@ -703,7 +681,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
           )}
           {laterPlanOverlayInvalid && (
             <p className="external-week-error" role="status">
-              Saved moves for a plan later this week could not be read, so its sessions show at the dates the plan itself sets.
+              Saved moves for a plan later this week could not be read, so its sessions show at the dates the plan itself sets. Moving one of those sessions replaces the earlier saved moves for good.
             </p>
           )}
           <ExternalPlanWeek
@@ -711,7 +689,8 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
             planTitle={weekPlanTitle}
             weekStartDate={today}
             placed={weekPlacedSessions}
-            unavailableDates={datesOutsideActivePlan}
+            unavailableDatesFor={unavailableDatesFor}
+            moves={moves}
             restDates={weekRestDates}
             critique={weekCritique}
             today={today}

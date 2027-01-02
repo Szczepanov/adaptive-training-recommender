@@ -6,7 +6,7 @@ import { validateReplacementsAgainstPrevious } from '../sessions/externalPlanRep
 import type { ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
 import { overlayOf, plus, shiftOn } from './planShift.testSupport';
 import { executablePlan, executableSession } from './executablePlan.testSupport';
-import { MAX_PLAN_WEEKS, placementForRevision, PlanRebaseError, rebasePlan } from './rebasePlan';
+import { MAX_PLAN_WEEKS, placementForRevision, PlanRebaseError, rebasePlan, restoreSessions } from './rebasePlan';
 
 const MON = '2027-01-04';
 const resolve = (plan: ExternalTrainingPlanV6, overlay: Parameters<typeof resolvePlacement>[1] = null) =>
@@ -61,7 +61,9 @@ describe('rebasePlan', () => {
         expect(rebasePlan(plan, at(plus(MON, MAX_PLAN_WEEKS * 7 - 1))).weekCount).toBe(26);
         expect(() => rebasePlan(plan, at(plus(MON, MAX_PLAN_WEEKS * 7)))).toThrow(new PlanRebaseError('too_long',
             'This plan is now longer than 26 weeks. Remove sessions or start a new plan.'));
-        expect(() => rebasePlan(plan, at(plus(MON, -1)))).toThrow(PlanRebaseError);
+        // Moving the start back for a session ahead of it counts against the same limit.
+        expect(() => rebasePlan(executablePlan([executableSession('a', 1, 'monday')], { weekCount: MAX_PLAN_WEEKS }),
+            at(plus(MON, -1)))).toThrow(PlanRebaseError);
     });
 
     it('drops an inherited replacement that import would reject one revision later', () => {
@@ -92,5 +94,53 @@ describe('rebasePlan', () => {
         const v1 = { ...older, schema: 'adaptive-training-recommender/external-plan@1',
             sessions: [{ ...plan.sessions[0], definition: undefined, prescription: { summary: 'Easy' } }] } as never;
         expect(() => rebasePlan(v1, [])).toThrow('older format');
+    });
+});
+
+describe('rebasePlan with sessions moved ahead of the start', () => {
+    const plan = executablePlan([executableSession('a', 1, 'monday'), executableSession('b', 1, 'wednesday'),
+        executableSession('c', 2, 'friday')], { weekCount: 2, restDays: [{ id: 'r', week: 1, day: 'sunday' }],
+        intentBlocks: [{ id: 'i', startWeek: 1, startDay: 'monday', endWeek: 2, endDay: 'sunday', objectives: [],
+            reviewCadenceDays: 7, nextReviewWeek: 2, nextReviewDay: 'monday' }] });
+    const overlay = overlayOf(plan, [{ sessionId: 'a', date: plus(MON, -2), status: 'moved', movedFrom: MON }]);
+
+    it('starts a week earlier and keeps every absolute date', () => {
+        const next = rebasePlan(plan, resolve(plan, overlay));
+        expect(next.startDate).toBe(plus(MON, -7));
+        expect(next.weekCount).toBe(3);
+        expect(datesOf(resolve(next))).toEqual(datesOf(resolve(plan, overlay)));
+        expect(next.restDays).toEqual([{ id: 'r', week: 2, day: 'sunday' }]);
+        expect(next.intentBlocks?.[0]).toMatchObject({ startWeek: 2, endWeek: 3, nextReviewWeek: 3 });
+    });
+
+    it('stores an entry for a pinned session, so the plan still shows it before it takes effect', () => {
+        const next = rebasePlan(plan, resolve(plan, overlay));
+        expect(placementForRevision(next, new Set(), [], { pinned: new Set(['a']) }))
+            .toEqual([{ sessionId: 'a', date: plus(MON, -2), status: 'planned' }]);
+    });
+
+    it('keeps the order the athlete chose for a shared day, and drops one the default already says', () => {
+        const double = executablePlan([executableSession('a', 1, 'monday'), executableSession('b', 1, 'monday')]);
+        expect(placementForRevision(double, new Set(), [], { dayOrders: new Map([['a', 2], ['b', 1]]) })).toEqual([
+            { sessionId: 'a', date: MON, status: 'planned', dayOrder: 2 }, { sessionId: 'b', date: MON, status: 'planned', dayOrder: 1 }]);
+        expect(placementForRevision(double, new Set(), [], { dayOrders: new Map([['a', 1], ['b', 2]]) })).toEqual([]);
+    });
+});
+
+describe('restoreSessions', () => {
+    const stored = executablePlan([executableSession('a', 1, 'monday'), executableSession('b', 1, 'wednesday')]);
+    const draft = { ...executablePlan([executableSession('b', 1, 'wednesday')]),
+        restDays: [{ id: 'rest', week: 1, day: 'thursday' as const }] };
+
+    it('starts the draft earlier when the date precedes it, keeping every other date', () => {
+        const next = restoreSessions(draft, stored, new Map([['a', plus(MON, -2)]]));
+        expect(next).toMatchObject({ startDate: plus(MON, -7), weekCount: draft.weekCount + 1, restDays: [{ week: 2 }] });
+        expect(datesOf(resolve(next))).toEqual({ a: plus(MON, -2), b: plus(MON, 2) });
+        expect(validateExternalPlanImport(next).errors).toEqual([]);
+    });
+
+    it('refuses to grow past the longest plan', () => {
+        const full = { ...draft, weekCount: MAX_PLAN_WEEKS };
+        expect(() => restoreSessions(full, stored, new Map([['a', plus(MON, -2)]]))).toThrow(PlanRebaseError);
     });
 });

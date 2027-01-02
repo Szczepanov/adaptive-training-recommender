@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { datesOf, overlayOf, plus, shiftOn, syntheticPlan, type SessionSpec } from './planShift.testSupport';
+import type { AnyExternalTrainingPlan } from '../sessions/externalPlanV2';
+import { datesOf, overlayOf, plus, shiftOn, syntheticPlan, WEEK_START, type SessionSpec } from './planShift.testSupport';
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = Array.from({ length: 7 }, (_, i) => plus('2027-01-04', i));
 const NEXT_MON = plus(MON, 7);
@@ -152,5 +153,46 @@ describe('planShift: daylight saving weeks', () => {
     it.each([['2027-03-22', 'March'], ['2027-10-25', 'October']])('keeps calendar arithmetic in the week of %s (%s)', monday => {
         const plan = syntheticPlan([{ id: 'A', week: 1, day: 'friday' }, { id: 'B', week: 1, day: 'sunday' }, { id: 'C', week: 2, day: 'tuesday' }], { startDate: monday });
         expect(datesOf(shiftOn(plan, plus(monday, 5)))).toEqual({ A: plus(monday, 5), B: plus(monday, 7), C: plus(monday, 9) });
+    });
+});
+
+describe('planShift and the order of a day', () => {
+    const plan = syntheticPlan([{ id: 'a', week: 1, day: 'monday' }, { id: 'b', week: 1, day: 'monday' }]);
+    const ordered = overlayOf(plan, [{ sessionId: 'a', date: WEEK_START, status: 'planned', dayOrder: 2 },
+        { sessionId: 'b', date: WEEK_START, status: 'planned', dayOrder: 1 }]);
+    const ordersOf = (result: ReturnType<typeof shiftOn>) => result.kind === 'shift'
+        ? Object.fromEntries(result.assignments.map(item => [item.sessionId, item.dayOrder])) : null;
+
+    it('keeps it when the whole day moves together', () => {
+        expect(ordersOf(shiftOn(plan, plus(WEEK_START, 1), { overlay: ordered }))).toEqual({ a: 2, b: 1 });
+    });
+
+    it('drops it for a session that moves without the rest of its day', () => {
+        const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: ordered, done: { b: 'completed' } });
+        // Neither is left with company, so neither needs an order.
+        expect(ordersOf(result)).toEqual({ a: undefined, b: undefined });
+    });
+
+    const three = (ids: string) => syntheticPlan([...ids].map(id => ({ id, week: 1, day: 'monday' as const,
+        ...(id === 'c' ? { ifMissed: 'drop' as const } : {}) })));
+    const orderedThree = (plan: AnyExternalTrainingPlan, orders: Record<string, number>) => overlayOf(plan,
+        Object.entries(orders).map(([sessionId, dayOrder]) => ({ sessionId, date: WEEK_START, status: 'planned' as const, dayOrder })));
+
+    it('drops it when only one of two is moved and the other is dropped', () => {
+        const pair = syntheticPlan([{ id: 'a', week: 1, day: 'monday' }, { id: 'c', week: 1, day: 'monday', ifMissed: 'drop' }]);
+        const result = shiftOn(pair, plus(WEEK_START, 1), { overlay: orderedThree(pair, { a: 2, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: undefined, c: undefined });
+    });
+
+    it('keeps it for the two that move on while a third is dropped', () => {
+        const plan = three('abc');
+        const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: orderedThree(plan, { a: 3, b: 2, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: 3, b: 2, c: undefined });
+    });
+
+    it('drops it when the two that move on are in their usual order', () => {
+        const plan = three('abc');
+        const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: orderedThree(plan, { a: 2, b: 3, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: undefined, b: undefined, c: undefined });
     });
 });
