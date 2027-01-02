@@ -8,7 +8,7 @@ import type { ExternalPlacementAssignment, ExternalTrainingPlan, FixedActivity }
 import type { PlacementReason } from '../ledger/models';
 import type { ActiveExternalPlan, GovernedPlanDay } from '../services/activeExternalPlanService';
 import { firstDayOf, isPreStartDate } from '../services/preStartWindow';
-import { compareDefaultOrder, sortDaySessions, type DayOrderedSession } from './dayOrder';
+import { compareDefaultOrder, sortDaySessions, type DayOrderedSession, withoutOrder } from './dayOrder';
 
 /** A new move may not leave more than this many open sessions on a day. Authored days may hold more. */
 export const MAX_OPEN_SESSIONS_PER_DAY = 3;
@@ -86,11 +86,6 @@ function dependencyProblem(source: ActiveExternalPlan, movedId: string, toDate: 
     }
     return null;
 }
-
-const withoutOrder = ({ dayOrder: _dayOrder, ...rest }: ExternalPlacementAssignment): ExternalPlacementAssignment => {
-    void _dayOrder;
-    return rest;
-};
 
 /** The overlay with the move applied: the moved session, and the order of its target day. */
 function assignmentsFor(source: ActiveExternalPlan, moved: DayOrderedSession, move: SessionMove,

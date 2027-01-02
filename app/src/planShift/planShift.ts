@@ -9,6 +9,7 @@ import { occupiesDate, resolveRestDatesByDate, type PlacedSession } from '../eng
 import type { ExternalPlacementAssignment, ExternalPlanPlacement, ExternalWeekday } from '../engine/models';
 import type { AnyExternalTrainingPlan } from '../sessions/externalPlanV2';
 import { addDaysToLocalDateString, getDayDiff } from '../utils/localDate';
+import { annotateDayOrder, compareDefaultOrder, sortDaySessions, withoutOrder, type DayOrderedSession } from './dayOrder';
 
 export const LONG_GAP_DAYS = 7;
 export const MAX_DAYS_PAST_PLAN = 14;
@@ -130,13 +131,34 @@ function crossesEvent(placed: readonly PlacedSession[], moves: ReadonlyMap<strin
     return events.some(event => [...moves].some(([from, to]) => from < event.date && to >= event.date));
 }
 
+/** True while the chosen order differs from the usual one; never for fewer than two sessions. */
+function hasChosenOrder(group: readonly DayOrderedSession[]): boolean {
+    const usual = [...group].sort(compareDefaultOrder);
+    return sortDaySessions(group).some((item, index) => item !== usual[index]);
+}
+
 /**
- * A day's chosen order survives a shift only when its sessions move together onto a day that
- * nothing else stays on.
+ * The sessions whose `dayOrder` a shift removes (ADR-0056 decision 2). The chosen order of a
+ * moving day survives only when nothing else stays on either date; what stays behind keeps it
+ * only while there is still an order to choose.
  */
-function keepsOrder(input: PlanShiftInput, from: string, to: string, moving: ReadonlySet<string>): boolean {
-    const staying = input.placed.filter(item => occupiesDate(item.status) && !moving.has(item.session.id));
-    return !staying.some(item => item.date === from || item.date === to);
+function releasedOrders(input: PlanShiftInput, dropped: ReadonlySet<string>, moving: ReadonlySet<string>,
+    moves: ReadonlyMap<string, string>): ReadonlySet<string> {
+    const remaining = annotateDayOrder(input.placed, input.plan, input.overlay)
+        .filter(item => occupiesDate(item.status) && !dropped.has(item.session.id));
+    const stayingOn = (date: string) => remaining.filter(item => item.date === date && !moving.has(item.session.id));
+    const released: DayOrderedSession[] = [];
+    for (const [from, to] of moves) {
+        if (from === to) continue;
+        const movers = remaining.filter(item => item.date === from && moving.has(item.session.id));
+        if (stayingOn(from).length > 0 || stayingOn(to).length > 0 || !hasChosenOrder(movers)) released.push(...movers);
+    }
+    const left = [...moves].filter(([from, to]) => from !== to).map(([from]) => from);
+    const thinned = input.placed.filter(item => dropped.has(item.session.id)).map(item => item.date);
+    for (const date of new Set([...left, ...thinned])) {
+        if (!hasChosenOrder(stayingOn(date))) released.push(...stayingOn(date));
+    }
+    return new Set(released.map(item => item.session.id));
 }
 
 /**
@@ -146,15 +168,17 @@ function keepsOrder(input: PlanShiftInput, from: string, to: string, moving: Rea
 function pinAssignments(input: PlanShiftInput, dropped: ReadonlySet<string>, moving: ReadonlySet<string>, moves: ReadonlyMap<string, string>): ExternalPlacementAssignment[] {
     const existing = input.overlay?.assignments ?? [];
     const placedById = new Map(input.placed.map(item => [item.session.id, item]));
+    const released = releasedOrders(input, dropped, moving, moves);
     const next = (item: PlacedSession, current?: ExternalPlacementAssignment): ExternalPlacementAssignment => {
         const sessionId = item.session.id;
         if (dropped.has(sessionId)) return { sessionId, date: item.date, status: 'dropped' };
         const to = moving.has(sessionId) ? moves.get(item.date) : undefined;
         if (to && to !== item.date) {
-            const order = current?.dayOrder !== undefined && keepsOrder(input, item.date, to, moving) ? { dayOrder: current.dayOrder } : {};
+            const order = current?.dayOrder !== undefined && !released.has(sessionId) ? { dayOrder: current.dayOrder } : {};
             return { sessionId, date: to, status: 'moved', movedFrom: item.date, ...order };
         }
-        return current ?? { sessionId, date: item.date, status: item.status };
+        if (current) return released.has(sessionId) ? withoutOrder(current) : current;
+        return { sessionId, date: item.date, status: item.status };
     };
     const assigned = new Set(existing.map(item => item.sessionId));
     return [

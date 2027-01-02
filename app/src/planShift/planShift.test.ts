@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AnyExternalTrainingPlan } from '../sessions/externalPlanV2';
 import { datesOf, overlayOf, plus, shiftOn, syntheticPlan, WEEK_START, type SessionSpec } from './planShift.testSupport';
 
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = Array.from({ length: 7 }, (_, i) => plus('2027-01-04', i));
@@ -168,6 +169,30 @@ describe('planShift and the order of a day', () => {
 
     it('drops it for a session that moves without the rest of its day', () => {
         const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: ordered, done: { b: 'completed' } });
-        expect(ordersOf(result)).toEqual({ a: undefined, b: 1 });
+        // Neither is left with company, so neither needs an order.
+        expect(ordersOf(result)).toEqual({ a: undefined, b: undefined });
+    });
+
+    const three = (ids: string) => syntheticPlan([...ids].map(id => ({ id, week: 1, day: 'monday' as const,
+        ...(id === 'c' ? { ifMissed: 'drop' as const } : {}) })));
+    const orderedThree = (plan: AnyExternalTrainingPlan, orders: Record<string, number>) => overlayOf(plan,
+        Object.entries(orders).map(([sessionId, dayOrder]) => ({ sessionId, date: WEEK_START, status: 'planned' as const, dayOrder })));
+
+    it('drops it when only one of two is moved and the other is dropped', () => {
+        const pair = syntheticPlan([{ id: 'a', week: 1, day: 'monday' }, { id: 'c', week: 1, day: 'monday', ifMissed: 'drop' }]);
+        const result = shiftOn(pair, plus(WEEK_START, 1), { overlay: orderedThree(pair, { a: 2, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: undefined, c: undefined });
+    });
+
+    it('keeps it for the two that move on while a third is dropped', () => {
+        const plan = three('abc');
+        const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: orderedThree(plan, { a: 3, b: 2, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: 3, b: 2, c: undefined });
+    });
+
+    it('drops it when the two that move on are in their usual order', () => {
+        const plan = three('abc');
+        const result = shiftOn(plan, plus(WEEK_START, 1), { overlay: orderedThree(plan, { a: 2, b: 3, c: 1 }) });
+        expect(ordersOf(result)).toEqual({ a: undefined, b: undefined, c: undefined });
     });
 });

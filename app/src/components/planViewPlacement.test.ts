@@ -47,6 +47,26 @@ describe('an ungoverned day between a republished start date and its effective d
     });
 });
 
+describe('an ungoverned date more than six days before a plan begins', () => {
+    const source = republished();
+    const tooEarly = '2026-12-28';
+
+    it('is closed to the plan', () => {
+        const week = [{ date: tooEarly, active: null }, { date: SATURDAY, active: null }];
+        expect(datesClosedTo(source, week)).toEqual([tooEarly]);
+    });
+
+    it('is not offered as a replacement, without blaming another plan', async () => {
+        const friday = activePlan([{ id: 'a', day: 'friday', week: 1 }]);
+        const early: ActiveExternalPlan = { ...friday, header: { ...friday.header, supersededFrom: '2027-01-11' } };
+        mocks.activeOn.mockResolvedValue({ status: 'MISSING' });
+        const proposal = await proposeGovernedReplacement({ userId: 'athlete-a', source: early, sessionId: 'a', missedDate: '2027-01-01',
+            today: SATURDAY, week: [{ date: SATURDAY, active: null }], fixedActivities: [] });
+        expect(proposal).toMatchObject({ outcome: 'unresolved',
+            rationale: `${MONDAY} is outside the days this plan can use, so this session cannot move there.` });
+    });
+});
+
 describe('savePlanPlacement over an unreadable overlay', () => {
     it('still guards a move against a started session', async () => {
         const source = { ...activePlan([{ id: 'a', day: 'monday' }]), placementOverlayInvalid: true as const };

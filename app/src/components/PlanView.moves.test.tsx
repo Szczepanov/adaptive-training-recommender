@@ -46,7 +46,7 @@ vi.mock('./schedule/ScheduleOverlayCard', () => ({ ScheduleOverlayCard: () => nu
 vi.mock('./schedule/ScheduleWindowsCard', () => ({ ScheduleWindowsCard: () => null }));
 
 import { PlanView } from './PlanView';
-import { readExecutions } from '../planShift/shiftEvidence';
+import { executionEvidence, readExecutions } from '../planShift/shiftEvidence';
 import { ExternalPlanWeek } from './ExternalPlanWeek';
 import type { WeekMoves } from './planWeek/types';
 import { SessionStartedError } from '../planShift/errors';
@@ -106,6 +106,23 @@ describe('PlanView athlete moves before a plan starts', () => {
         vi.mocked(readExecutions).mockImplementationOnce(() => new Promise<never>(() => {}));
         await expect(mount()).resolves.toBeDefined();
         expect(readExecutions).toHaveBeenCalled();
+    });
+
+    it('keeps the newest load\'s started sessions when an older read answers last', async () => {
+        const answers: ((executions: never[]) => void)[] = [];
+        const read = () => new Promise<never[]>(resolve => { answers.push(resolve); });
+        vi.mocked(readExecutions).mockImplementationOnce(read).mockImplementationOnce(read);
+        vi.mocked(executionEvidence)
+            .mockImplementation(executions => new Map(executions.map(() => ['a', 'started' as const])));
+        const moves = await mount();
+        await moves.commit(toToday);
+        await vi.waitFor(() => { if (answers.length < 2) throw new Error('no second read'); });
+        const movable = () => (week().props.moves as WeekMoves).isMovable(upcoming.placed[0]);
+        answers[1]([{} as never]);
+        await vi.waitFor(() => { if (movable()) throw new Error('not applied'); });
+        answers[0]([]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(movable()).toBe(false);
     });
 
     it('says that moving a session of a later plan with unreadable moves replaces them', async () => {

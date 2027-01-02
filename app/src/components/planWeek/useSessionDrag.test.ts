@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => unknown)[] }));
+const mocks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => unknown)[],
+    deps: [] as (readonly unknown[] | undefined)[] }));
 vi.mock('react', async importOriginal => ({
     ...await importOriginal<typeof import('react')>(),
     useState: (initial: unknown) => {
@@ -13,7 +14,13 @@ vi.mock('react', async importOriginal => ({
         if (!(index in mocks.slots)) mocks.slots[index] = { current: initial };
         return mocks.slots[index];
     },
-    useEffect: (effect: () => unknown) => { mocks.effects.push(effect); },
+    // Runs an effect as React does: again only when a dependency changed.
+    useEffect: (effect: () => unknown, deps?: readonly unknown[]) => {
+        const index = mocks.cursor++;
+        const previous = mocks.deps[index];
+        mocks.deps[index] = deps;
+        if (!deps || !previous || deps.some((value, at) => !Object.is(value, previous[at]))) mocks.effects.push(effect);
+    },
 }));
 
 import { activePlan, MONDAY, SATURDAY } from '../../planShift/athleteMove.testSupport';
@@ -56,6 +63,7 @@ describe('useSessionDrag', () => {
 
     beforeEach(() => {
         mocks.slots = [];
+        mocks.deps = [];
         plan = { kind: 'save', assignments: [] };
         vi.clearAllMocks();
         vi.stubGlobal('window', { innerHeight: 800, scrollBy: vi.fn(), removeEventListener: vi.fn(),
@@ -71,7 +79,9 @@ describe('useSessionDrag', () => {
     const Render = () => {
         mocks.cursor = 0;
         mocks.effects = [];
-        return useSessionDrag(moves);
+        const result = useSessionDrag(moves);
+        mocks.effects.forEach(effect => effect());
+        return result;
     };
     const down = () => Render().handleProps(item).onPointerDown(
         { button: 0, pointerId: 1, preventDefault: vi.fn(), currentTarget: { setPointerCapture: vi.fn() } } as never);
@@ -81,8 +91,12 @@ describe('useSessionDrag', () => {
     it('retargets when the page scrolls under a still pointer, and saves the previewed day', () => {
         down();
         over();
+        const added = vi.spyOn(window, 'addEventListener');
         Render();
-        mocks.effects.forEach(effect => effect());
+        over();
+        over();
+        Render();
+        expect(added.mock.calls.filter(([type]) => type === 'scroll')).toHaveLength(0);
         document.elementFromPoint = root(day(MONDAY, [])).elementFromPoint;
         (keyListeners.get('scroll') as unknown as () => void)();
         expect(Render().drag?.target?.date).toBe(MONDAY);
@@ -121,7 +135,6 @@ describe('useSessionDrag', () => {
         over();
         if (reason === 'Escape') {
             Render();
-            mocks.effects.forEach(effect => effect());
             keyListeners.get('keydown')!({ key: 'Escape' });
         } else Render().handleProps(item).onPointerCancel();
         up();

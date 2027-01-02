@@ -132,7 +132,10 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
   // does -- suppress workout-step detail, export, and reschedule controls while active.
   const [clinicalEscalationRequired, setClinicalEscalationRequired] = useState<boolean>(false);
 
+  // Only the latest load's read of started sessions is applied; an earlier one can answer later.
+  const latestLoad = useRef(0);
   const loadPlanData = useCallback(async () => {
+    const load = ++latestLoad.current;
     // Clear stale state on every reload attempt
     setLoading(true);
     setLoadError(null);
@@ -260,7 +263,7 @@ export const PlanView: React.FC<PlanViewProps> = ({ userId, onNavigate, onPlanCh
       const week = weekState.status === 'AVAILABLE' ? weekState.data : [];
       const currentPlan = week[0]?.active ?? null;
       // Not awaited: a slow read must not hold back the week, and the save refuses a started session anyway.
-      void readStartedKeys(userId, today, week).then(setStartedKeys);
+      void readStartedKeys(userId, today, week).then(keys => { if (load === latestLoad.current) setStartedKeys(keys); });
       setActivePlan(currentPlan);
       setGovernedWeek(week);
 

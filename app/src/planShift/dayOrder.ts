@@ -5,7 +5,7 @@
  * never affects recovery, adjudication or launch gating.
  */
 import type { PlacedSession } from '../engine/externalPlacement';
-import type { ExternalPlanPlacement } from '../engine/models';
+import type { ExternalPlacementAssignment, ExternalPlanPlacement } from '../engine/models';
 
 export type DayOrderedSession = PlacedSession & {
     /** Athlete-chosen position on the day, from the placement overlay. */
@@ -30,6 +30,12 @@ export function compareDaySessions(left: DayOrderedSession, right: DayOrderedSes
 
 /** A new array; sessions with nothing to tell them apart keep their given order. */
 export const sortDaySessions = <T extends DayOrderedSession>(items: readonly T[]): T[] => [...items].sort(compareDaySessions);
+
+/** The assignment without a chosen position on its day. */
+export const withoutOrder = ({ dayOrder: _dayOrder, ...rest }: ExternalPlacementAssignment): ExternalPlacementAssignment => {
+    void _dayOrder;
+    return rest;
+};
 
 /** Carries each session's chosen and authored position on the placed session. */
 export function annotateDayOrder(placed: readonly PlacedSession[], plan: { sessions: readonly { id: string }[] },

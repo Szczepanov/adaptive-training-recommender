@@ -2,7 +2,7 @@ import type { PlacementReason } from '../ledger/models';
 import { withPlacementReason } from './placementReason';
 import { activeExternalPlanService, type ActiveExternalPlan, type GovernedPlanDay } from '../services/activeExternalPlanService';
 import { externalPlanService } from '../services/externalPlanService';
-import { firstDayOf } from '../services/preStartWindow';
+import { firstDayOf, isPreStartDate } from '../services/preStartWindow';
 import { movedSessionGuard } from '../planShift/planShiftService';
 import { executionEvidence, readExecutions } from '../planShift/shiftEvidence';
 import { isSameRevision } from '../planShift/athleteMove';
@@ -24,11 +24,11 @@ export async function readStartedKeys(userId: string, today: string, week: reado
 
 /**
  * A plan cannot move a session onto a date another plan or revision governs: the resolver
- * would never show it there. An ungoverned date before its first day is open to it.
+ * would never show it there. An ungoverned date shortly before its first day is open to it.
  */
 export const datesClosedTo = (source: ActiveExternalPlan, week: readonly GovernedPlanDay[]): string[] => week
   .filter(day => !(day.active && isSameRevision(day.active, source))
-    && !(day.active === null && day.date < firstDayOf(source.header)))
+    && !(day.active === null && isPreStartDate(firstDayOf(source.header), day.date)))
   .map(day => day.date);
 
 export async function savePlanPlacement(
@@ -72,11 +72,13 @@ export async function proposeGovernedReplacement(request: {
     };
   }
   const governing = shownDay ? shownDay.active : targetState?.status === 'AVAILABLE' ? targetState.data : null;
-  const isOpenBeforeStart = !governing && target < firstDayOf(source.header);
+  const isOpenBeforeStart = !governing && isPreStartDate(firstDayOf(source.header), target);
   if (!isOpenBeforeStart && !(governing && isSameRevision(governing, source))) {
     return {
       sessionId, missedDate, outcome: 'unresolved',
-      rationale: `${target} belongs to another imported plan, so this session cannot move there.`,
+      rationale: governing
+        ? `${target} belongs to another imported plan, so this session cannot move there.`
+        : `${target} is outside the days this plan can use, so this session cannot move there.`,
     };
   }
   return proposal;

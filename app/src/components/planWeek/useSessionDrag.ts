@@ -40,6 +40,9 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         update({ ...state, target, plan });
     };
 
+    const latestRetarget = useRef(retarget);
+    useEffect(() => { latestRetarget.current = retarget; });
+
     const isDragging = drag !== null;
     useEffect(() => {
         if (!isDragging) return;
@@ -50,12 +53,13 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         };
         // The week can move under a still pointer; capture also hears nested scrollers.
         document.addEventListener('keydown', cancelOnEscape);
-        window.addEventListener('scroll', retarget, true);
+        const onScroll = () => latestRetarget.current();
+        window.addEventListener('scroll', onScroll, true);
         return () => {
             document.removeEventListener('keydown', cancelOnEscape);
-            window.removeEventListener('scroll', retarget, true);
+            window.removeEventListener('scroll', onScroll, true);
         };
-    });
+    }, [isDragging]);
 
     const handleProps = (item: DayOrderedSession) => ({
         onPointerDown: (event: PointerEvent<HTMLElement>) => {
