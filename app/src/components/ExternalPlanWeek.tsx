@@ -1,46 +1,30 @@
 import type { PlacementReason, PlacementReasonCode } from '../ledger/models';
-import { PlacementReasonPicker } from './PlacementReasonPicker';
 import { placementReasonFrom } from './placementReason';
-import { useMemo, useRef, useState } from 'react';
-import type { ExternalCritiqueFinding, ExternalWeekCritique } from '../engine/externalCritique';
-import type { PlacedSession, ReplacementProposal } from '../engine/externalPlacement';
+import { useRef, useState } from 'react';
+import type { ExternalWeekCritique } from '../engine/externalCritique';
+import { occupiesDate, type ReplacementProposal } from '../engine/externalPlacement';
 import type { FixedActivity } from '../engine/models';
-import { externalSessionDisplayPrescription } from '../engine/externalSessionProfiles';
-import type { ExternalPrescriptionStep } from '../engine/models';
+import type { DayOrderedSession } from '../planShift/dayOrder';
 import { addDaysToLocalDateString } from '../utils/localDate';
-import { stepTiming } from './externalPrescriptionUtils';
-import { WorkoutExportMenu } from './WorkoutExportMenu';
+import { MissedSessionPanel } from './planWeek/MissedSessionPanel';
+import { MoveSessionDialog } from './planWeek/MoveSessionDialog';
+import type { WeekMoves } from './planWeek/types';
+import { WeekMatrix } from './planWeek/WeekMatrix';
+import { WeekSessionDetails } from './planWeek/WeekSessionDetails';
 import './ExternalPlanWeek.css';
-
-const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
-
-function weekdayLabel(date: string): string {
-    return WEEKDAY_FORMATTER.format(new Date(`${date}T00:00:00Z`));
-}
-
-const STATUS_LABEL: Record<PlacedSession['status'], string> = {
-    planned: 'Planned',
-    moved: 'Moved',
-    completed: 'Done',
-    dropped: 'Dropped',
-    superseded: 'Superseded',
-};
-
-const MODALITY_ICON: Record<string, string> = {
-    cycling: '🚴', running: '🏃', strength: '🏋️', field: '⚽', mobility: '🧘', cross_training: '🔀',
-};
 
 export interface ExternalPlanWeekProps {
     userId: string;
     planTitle: string;
     weekStartDate: string;
-    placed: readonly PlacedSession[];
+    placed: readonly DayOrderedSession[];
     critique: ExternalWeekCritique | null;
     today: string;
     /** Active fixed activities in the week, used to exclude occupied days from the manual day picker. */
     fixedActivities?: readonly FixedActivity[];
-    /** Dates in the week governed by a different plan or revision, never offered as a move target. */
-    unavailableDates?: readonly string[];
+    /** Dates the plan of the session shown on `sessionDate` cannot use: another plan or revision
+     * governs them, so they are never offered as a target. */
+    unavailableDatesFor?: (sessionDate: string) => readonly string[];
     /** Authored rest days (ADR-0035) in the week, shown as rest and never offered as a move target. */
     restDates?: readonly string[];
     /** Produces a proposal for a session that was not done. Never writes. May resolve
@@ -51,6 +35,8 @@ export interface ExternalPlanWeekProps {
     onConfirmReplacement: (proposal: ReplacementProposal, reason: PlacementReason | null) => void | Promise<void>;
     /** Free days in the same week, offered when the athlete rejects the proposed date. */
     onChooseDate: (sessionId: string, date: string, reason: PlacementReason | null, movedFrom: string) => void | Promise<void>;
+    /** Dragging and the Move panel. */
+    moves?: WeekMoves;
     /** Set when the last write failed. The week below still shows the stored placement,
      * which is accurate — nothing was written. */
     writeError?: string | null;
@@ -60,26 +46,18 @@ export interface ExternalPlanWeekProps {
     clinicalEscalationRequired?: boolean;
 }
 
-function findingsFor(critique: ExternalWeekCritique | null, date: string): ExternalCritiqueFinding[] {
-    return (critique?.findings ?? []).filter(finding => finding.date === date);
-}
-
-function weekLevelFindings(critique: ExternalWeekCritique | null): ExternalCritiqueFinding[] {
-    return (critique?.findings ?? []).filter(finding => finding.date === null);
-}
-
 /**
  * The placed week, with the engine's non-blocking review of it (ADR-0019 D-CRITIQUE).
  *
  * Findings are presented as observations, never as instructions and never as a reason a
  * session cannot be done — the plan's author owns selection, and the athlete owns whether
- * to act on a critique. Rescheduling is always a proposal the athlete confirms; nothing on
- * this screen moves a session on its own.
+ * to act on a critique. Moving is always the athlete's own act; nothing on this screen moves
+ * a session on its own.
  */
 export function ExternalPlanWeek({
     userId,
-    planTitle, weekStartDate, placed, critique, today, fixedActivities, unavailableDates, restDates,
-    onProposeReplacement, onConfirmReplacement, onChooseDate, writeError = null,
+    planTitle, weekStartDate, placed, critique, today, fixedActivities, unavailableDatesFor, restDates,
+    onProposeReplacement, onConfirmReplacement, onChooseDate, moves, writeError = null,
     clinicalEscalationRequired = false,
 }: ExternalPlanWeekProps) {
     const [proposal, setProposal] = useState<ReplacementProposal | null>(null);
@@ -89,40 +67,29 @@ export function ExternalPlanWeek({
     // cancel invalidates any request still pending.
     const proposalRequest = useRef(0);
     const [choosingFor, setChoosingFor] = useState<string | null>(null);
-    const [expandedSessionIds, setExpandedSessionIds] = useState<Set<string>>(() => new Set());
+    const [movingItem, setMovingItem] = useState<DayOrderedSession | null>(null);
+    const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set<string>());
 
-    const toggleExpandSession = (sessionId: string) => {
+    const days = Array.from({ length: 7 }, (_, offset) => addDaysToLocalDateString(weekStartDate, offset));
+    const inWeek = placed.filter(item => item.date >= days[0] && item.date <= days[6]);
+    const weekFindings = (critique?.findings ?? []).filter(finding => finding.date === null);
+
+    const toggleDetails = (sessionId: string) => {
         if (clinicalEscalationRequired) return;
-        setExpandedSessionIds(prev => {
-            const next = new Set(prev);
-            if (next.has(sessionId)) {
-                next.delete(sessionId);
-            } else {
-                next.add(sessionId);
-            }
-            return next;
-        });
+        setExpandedIds(previous => previous.has(sessionId)
+            ? new Set([...previous].filter(id => id !== sessionId))
+            : new Set([...previous, sessionId]));
     };
 
-    const days = useMemo(
-        () => Array.from({ length: 7 }, (_, offset) => addDaysToLocalDateString(weekStartDate, offset)),
-        [weekStartDate],
-    );
-    const inWeek = useMemo(
-        () => placed.filter(item => item.date >= days[0] && item.date <= days[6]),
-        [placed, days],
-    );
-    const occupied = useMemo(() => {
-        const inWeekOccupied = inWeek
-            .filter(item => item.status !== 'dropped' && item.status !== 'superseded')
-            .map(item => item.date);
-        const fixedOccupied = (fixedActivities ?? [])
-            .filter(activity => !activity.isCompleted && activity.date >= days[0] && activity.date <= days[6])
-            .map(activity => activity.date);
-        return new Set([...inWeekOccupied, ...fixedOccupied, ...(unavailableDates ?? []), ...(restDates ?? [])]);
-    }, [inWeek, fixedActivities, days, unavailableDates, restDates]);
-
-    const weekFindings = weekLevelFindings(critique);
+    const freeDates = (missedDate: string): string[] => {
+        const occupied = new Set([
+            ...inWeek.filter(item => occupiesDate(item.status)).map(item => item.date),
+            ...(fixedActivities ?? []).filter(activity => !activity.isCompleted).map(activity => activity.date),
+            ...(unavailableDatesFor?.(missedDate) ?? []),
+            ...(restDates ?? []),
+        ]);
+        return days.filter(date => date >= today && !occupied.has(date));
+    };
 
     const startProposal = async (sessionId: string, missedDate: string) => {
         if (clinicalEscalationRequired) return;
@@ -156,6 +123,12 @@ export function ExternalPlanWeek({
         }
     };
 
+    const leaveAsIs = () => {
+        proposalRequest.current += 1;
+        setProposal(null);
+        setChoosingFor(null);
+    };
+
     return (
         <div className="dashboard-card external-week-card">
             <div className="card-header">
@@ -180,115 +153,23 @@ export function ExternalPlanWeek({
                 </div>
             )}
 
-            <ol className="external-week-list">
-                {days.map(date => {
-                    const sessions = inWeek.filter(item => item.date === date);
-                    const dayFindings = findingsFor(critique, date);
-                    const isRestDay = restDates?.includes(date) ?? false;
-                    return (
-                        <li key={date} className={`external-week-day ${date === today ? 'is-today' : ''}`}>
-                            <div className="external-week-daylabel">
-                                <span className="external-week-weekday">{weekdayLabel(date)}</span>
-                                <span className="external-week-date">{date}</span>
-                            </div>
-                            <div className="external-week-daybody">
-                                {sessions.length === 0 && (isRestDay
-                                    ? <p className="external-week-rest">💤 Rest day in your plan</p>
-                                    : <p className="external-week-empty">Nothing placed</p>)}
-                                {sessions.map(item => {
-                                    const isExpanded = !clinicalEscalationRequired && expandedSessionIds.has(item.session.id);
-                                    const displayPrescription = externalSessionDisplayPrescription(item.session);
-                                    const steps: ExternalPrescriptionStep[] = displayPrescription.steps ?? [];
-                                    return (
-                                        <div key={item.session.id} className="external-week-session-item">
-                                            <div className={`external-week-session status-${item.status}`}>
-                                                <span className="external-week-icon">{MODALITY_ICON[item.session.gating.modality] ?? '❔'}</span>
-                                                <div className="external-week-sessionbody">
-                                                    <span className="external-week-title">{item.session.title}</span>
-                                                    <span className="external-week-meta">
-                                                        {item.session.gating.intensity} · {item.session.gating.durationMin}–{item.session.gating.durationMax} min
-                                                        {' · '}{STATUS_LABEL[item.status]}
-                                                        {item.moved && ' (not where your plan first put it)'}
-                                                    </span>
-                                                </div>
-                                                {!clinicalEscalationRequired && (
-                                                    <div className="external-week-session-actions">
-                                                        <button
-                                                            type="button"
-                                                            className="external-week-view-btn"
-                                                            onClick={() => toggleExpandSession(item.session.id)}
-                                                            aria-expanded={isExpanded}
-                                                        >
-                                                            {isExpanded ? 'Hide workout' : 'View workout'}
-                                                        </button>
-                                                        {(item.status === 'planned' || item.status === 'moved') && date <= today && (
-                                                            <button
-                                                                type="button"
-                                                                className="external-week-missed-btn"
-                                                                onClick={() => void startProposal(item.session.id, date)}
-                                                            >
-                                                                {date === today ? 'Reschedule' : 'Missed it'}
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            {isExpanded && (
-                                                <div className="external-week-details" aria-label={`Workout details for ${item.session.title}`}>
-                                                    <div className="external-week-details-header">
-                                                        <WorkoutExportMenu
-                                                            userId={userId}
-                                                            date={date}
-                                                            title={item.session.title}
-                                                            modality={item.session.gating.modality}
-                                                            externalSession={item.session}
-                                                        />
-                                                    </div>
-                                                    <div className="external-prescription">
-                                                        <h5>As your plan wrote it</h5>
-                                                        <p className="external-prescription-summary">
-                                                            {displayPrescription.summary}
-                                                        </p>
-                                                        {steps.length > 0 && (
-                                                            <ol className="external-prescription-steps">
-                                                                {steps.map((step, index) => (
-                                                                    <li key={`${step.name}-${index}`}>
-                                                                        <span className="step-name">{step.name}</span>
-                                                                        {step.target && <span className="step-target">{step.target}</span>}
-                                                                        {stepTiming(step) && <span className="step-timing">{stepTiming(step)}</span>}
-                                                                        {step.notes && <span className="step-notes">{step.notes}</span>}
-                                                                    </li>
-                                                                ))}
-                                                            </ol>
-                                                        )}
-                                                    </div>
-                                                    {item.session.scaling?.reducedSummary && (
-                                                        <div className="external-scaling-summary">
-                                                            <h5>Reduced version</h5>
-                                                            <p>{item.session.scaling.reducedSummary}</p>
-                                                        </div>
-                                                    )}
-                                                    {item.session.scaling?.fallback && (
-                                                        <aside className="external-fallback" aria-label="Your plan author's note">
-                                                            <h5>Your plan&apos;s note on what to do instead</h5>
-                                                            <p>{item.session.scaling.fallback}</p>
-                                                        </aside>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                                {dayFindings.map((finding, index) => (
-                                    <p key={`${finding.rule}-${index}`} className="external-week-finding">
-                                        ⚠️ {finding.detail}
-                                    </p>
-                                ))}
-                            </div>
-                        </li>
-                    );
-                })}
-            </ol>
+            <WeekMatrix
+                days={days}
+                sessions={inWeek}
+                findings={critique?.findings ?? []}
+                restDates={restDates}
+                today={today}
+                isLocked={clinicalEscalationRequired}
+                expandedIds={clinicalEscalationRequired ? new Set<string>() : expandedIds}
+                moves={clinicalEscalationRequired ? undefined : moves}
+                onToggleDetails={toggleDetails}
+                onReschedule={(sessionId, date) => void startProposal(sessionId, date)}
+                onOpenMove={setMovingItem}
+            />
+
+            {!clinicalEscalationRequired && inWeek.filter(item => expandedIds.has(item.session.id)).map(item => (
+                <WeekSessionDetails key={item.session.id} userId={userId} item={item} />
+            ))}
 
             {weekFindings.length > 0 && (
                 <section className="external-week-review" aria-label="Weekly review">
@@ -306,48 +187,25 @@ export function ExternalPlanWeek({
             )}
 
             {proposal && !clinicalEscalationRequired && (
-                <section className="external-week-proposal" aria-label="Missed session proposal">
-                    <h4>{proposal.missedDate === today ? 'Reschedule session' : 'Missed session'}</h4>
-                    <p>{proposal.rationale}</p>
-                    <PlacementReasonPicker code={reasonCode} note={reasonNote} onCodeChange={setReasonCode} onNoteChange={setReasonNote} />
-                    <div className="external-week-proposal-actions">
-                        {proposal.outcome !== 'unresolved' && (
-                            <button
-                                type="button"
-                                className="external-week-accept"
-                                onClick={() => handleConfirm(proposal)}
-                            >
-                                {proposal.outcome === 'dropped' ? 'Drop it' : `Move to ${proposal.date}`}
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            className="external-week-alt"
-                            onClick={() => setChoosingFor(proposal.sessionId)}
-                        >
-                            Choose another day
-                        </button>
-                        <button type="button" className="external-week-cancel" onClick={() => { proposalRequest.current += 1; setProposal(null); setChoosingFor(null); }}>
-                            Leave it as is
-                        </button>
-                    </div>
-                    {choosingFor === proposal.sessionId && (
-                        <div className="external-week-daypicker" role="group" aria-label="Pick a day">
-                            {days.filter(date => date >= today && !occupied.has(date)).map(date => (
-                                <button
-                                    key={date}
-                                    type="button"
-                                    onClick={() => handleDateChoice(proposal.sessionId, date, proposal.missedDate)}
-                                >
-                                    {weekdayLabel(date)} {date}
-                                </button>
-                            ))}
-                            {days.filter(date => date >= today && !occupied.has(date)).length === 0 && (
-                                <p className="external-week-empty">No free day left this week.</p>
-                            )}
-                        </div>
-                    )}
-                </section>
+                <MissedSessionPanel
+                    proposal={proposal}
+                    today={today}
+                    reasonCode={reasonCode}
+                    reasonNote={reasonNote}
+                    onReasonCodeChange={setReasonCode}
+                    onReasonNoteChange={setReasonNote}
+                    onConfirm={() => void handleConfirm(proposal)}
+                    onLeave={leaveAsIs}
+                    isChoosing={choosingFor === proposal.sessionId}
+                    onChooseAnother={() => setChoosingFor(proposal.sessionId)}
+                    freeDates={freeDates(proposal.missedDate)}
+                    onChooseDate={date => void handleDateChoice(proposal.sessionId, date, proposal.missedDate)}
+                />
+            )}
+
+            {movingItem && moves && !clinicalEscalationRequired && (
+                <MoveSessionDialog item={movingItem} dates={days.filter(date => date >= today)} sessions={inWeek}
+                    moves={moves} onClose={() => setMovingItem(null)} />
             )}
         </div>
     );

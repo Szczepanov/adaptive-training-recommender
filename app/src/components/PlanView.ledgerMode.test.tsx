@@ -216,10 +216,12 @@ describe('PlanView planning authority modes (ADR-0052 Phase 2, #1167 P2-4)', () 
         expect(week?.props.planTitle).toBe('Autumn block → Winter block');
         expect((week?.props.placed as { session: { id: string } }[]).map(item => item.session.id))
             .toEqual(['autumn-today', 'winter-first']);
-        expect(week?.props.unavailableDates).toHaveLength(4);
+        const firstDate = (week?.props.placed as { date: string }[])[0].date;
+        const unavailable = (week?.props.unavailableDatesFor as (date: string) => string[])(firstDate);
+        expect(unavailable).toHaveLength(4);
 
         // The engine proposal knows only today's plan; a date the incoming plan governs is refused.
-        const blockedDate = (week?.props.unavailableDates as string[])[0];
+        const blockedDate = unavailable[0];
         mocks.proposeReplacement = () => ({ sessionId: 'autumn-today', missedDate: 'x', outcome: 'rescheduled', date: blockedDate, rationale: 'r' });
         const propose = week?.props.onProposeReplacement as (id: string, date: string) => Promise<{ outcome: string; rationale: string }>;
         expect((await propose('autumn-today', addDaysToLocalDateString(blockedDate, -3))).outcome).toBe('unresolved');

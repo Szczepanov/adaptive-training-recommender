@@ -8,6 +8,8 @@ export interface PlacementAssignment {
     reason?: PlacementReason | null;
     /** The date the session was shown on just before this move (see `ExternalPlacementAssignment.movedFrom`). */
     movedFrom?: string;
+    /** Position on a shared date (see `ExternalPlacementAssignment.dayOrder`). */
+    dayOrder?: number;
 }
 
 /**

@@ -4,12 +4,13 @@ import { getDb } from '../firebase';
 import { SessionStartedError } from '../planShift/errors';
 import { openSessionSlots } from '../planShift/planShiftService';
 import { planShift } from '../planShift/planShift';
-import { MAX_PLAN_WEEKS, placementForRevision, rebasePlan } from '../planShift/rebasePlan';
+import { MAX_PLAN_WEEKS, placementForRevision, rebasePlan, type CarriedPlacement } from '../planShift/rebasePlan';
 import { assertNotStarted } from '../planShift/sessionStartGuard';
 import { executionEvidence, readExecutions } from '../planShift/shiftEvidence';
-import { readShiftState, readUpcomingState, startOf, type ShiftState } from '../planShift/shiftState';
+import { readShiftState, readUpcomingState, type ShiftState } from '../planShift/shiftState';
 import { activeExternalPlanService, planEndDate, type ActiveExternalPlan } from '../services/activeExternalPlanService';
 import { externalPlanService } from '../services/externalPlanService';
+import { firstDayOf } from '../services/preStartWindow';
 import { fixedActivityService } from '../services/fixedActivityService';
 import { validateExternalPlanImport } from '../sessions/externalPlanValidation';
 import type { ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
@@ -70,7 +71,10 @@ export async function openPlanForEditing(athleteId: string, today: string, optio
     if (!state) return { kind: 'no_plan' };
     if (settings.status === 'UNAVAILABLE') return { kind: 'incomplete' };
     const { active } = state;
-    const effectiveFrom = state === next ? startOf(active.header) : state.startedToday ? tomorrow(today) : today;
+    // A revision cannot take effect before the one it replaces, which may not have taken effect yet.
+    const earliest = state.startedToday ? tomorrow(today) : today;
+    const replacedFrom = active.header.supersededFrom ?? active.header.startDate;
+    const effectiveFrom = replacedFrom > earliest ? replacedFrom : earliest;
     const result = options.layOutMissed === false ? null : layOut(state, effectiveCoachingSettings(settings).trainingDays, effectiveFrom);
     const moved = new Map(result?.kind === 'shift' ? result.assignments.map(item => [item.sessionId, item]) : []);
     const shown = active.placed.map(item => {
@@ -102,6 +106,19 @@ async function readFixedActivities(athleteId: string, today: string, plan: Exter
     return state.status === 'AVAILABLE' ? state.data : state.status === 'MISSING' ? [] : null;
 }
 
+/** What the next revision keeps of the athlete's own placement. */
+function carriedFrom(base: EditablePlan['base']): CarriedPlacement {
+    if (!base) return {};
+    const { header, plan, placed, placement } = base.active;
+    const saved = new Set(placement?.assignments.map(item => `${item.sessionId}|${item.date}`) ?? []);
+    // Shown before the first day only through a saved entry, so the next revision needs one too.
+    const isAhead = (id: string, date: string) => date < plan.startDate || (date < firstDayOf(header) && saved.has(`${id}|${date}`));
+    return {
+        pinned: new Set(placed.filter(item => isAhead(item.session.id, item.date)).map(item => item.session.id)),
+        dayOrders: new Map(placement?.assignments.flatMap(item => item.dayOrder === undefined ? [] : [[item.sessionId, item.dayOrder] as const]) ?? []),
+    };
+}
+
 /** A plan that does not exist yet. It never takes over a day on which something was started. */
 export async function openNewPlan(athleteId: string, today: string, plan: ExternalTrainingPlanV6): Promise<EditablePlan> {
     const started = await readExecutions(athleteId, today, today);
@@ -125,7 +142,7 @@ async function readToday(athleteId: string, today: string): Promise<{ kind: 'fre
 /** Something was started after the draft was opened: start tomorrow and undo edits to that session. */
 async function startTomorrow(athleteId: string, today: string, draft: EditablePlan): Promise<PublishResult> {
     const { base } = draft;
-    const next = { ...draft, effectiveFrom: tomorrow(today) };
+    const next = { ...draft, effectiveFrom: draft.effectiveFrom > tomorrow(today) ? draft.effectiveFrom : tomorrow(today) };
     if (!base) return { kind: 'started', draft: next };
     const executions = await readExecutions(athleteId, today, today);
     if (!executions) return { kind: 'failed', isDenied: false };
@@ -149,7 +166,7 @@ export async function publishPlan(athleteId: string, today: string, draft: Edita
     try {
         const fixed = await readFixedActivities(athleteId, today, plan);
         if (!fixed) return { kind: 'failed', isDenied: false };
-        const assignments: ExternalPlacementAssignment[] = placementForRevision(plan, draft.completed, fixed);
+        const assignments: ExternalPlacementAssignment[] = placementForRevision(plan, draft.completed, fixed, carriedFrom(base));
         const now = effectiveFrom === today ? await readToday(athleteId, today) : { kind: 'free' as const, slots: [] };
         if (now.kind === 'unreadable') return { kind: 'failed', isDenied: false };
         if (now.kind === 'started') return await startTomorrow(athleteId, today, draft);

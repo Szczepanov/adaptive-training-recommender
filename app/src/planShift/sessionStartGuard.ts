@@ -52,6 +52,10 @@ async function isReplaced(transaction: Transaction, db: Firestore, userId: strin
         && date <= addDaysToLocalDateString(startDate, weekCount * 7 - 1);
     const latest = header.data();
     if (!latest || latest.revision <= revision) return false;
+    // A date before this revision's first day is only ever reached by a moved session, and only
+    // the newest revision may show one there (`preStartPlan.ts`).
+    const ownContent = await transaction.get(doc(db, ...plan, 'revisions', String(revision)));
+    if (ownContent.exists() && (date < ownContent.data().startDate || date < ownFrom)) return true;
     if (isInEffect(latest.supersededFrom ?? latest.startDate) && covers(latest)) return true;
     // The newest revision may start later, while one between the two governs this date.
     const between = Array.from({ length: latest.revision - revision - 1 }, (_, index) => revision + 1 + index).slice(-MAX_REVISIONS_BETWEEN);

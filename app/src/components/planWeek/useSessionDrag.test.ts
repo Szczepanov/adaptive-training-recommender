@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => unknown)[] }));
+vi.mock('react', async importOriginal => ({
+    ...await importOriginal<typeof import('react')>(),
+    useState: (initial: unknown) => {
+        const index = mocks.cursor++;
+        if (!(index in mocks.slots)) mocks.slots[index] = initial;
+        return [mocks.slots[index], (value: unknown) => { mocks.slots[index] = value; }];
+    },
+    useRef: (initial: unknown) => {
+        const index = mocks.cursor++;
+        if (!(index in mocks.slots)) mocks.slots[index] = { current: initial };
+        return mocks.slots[index];
+    },
+    useEffect: (effect: () => unknown) => { mocks.effects.push(effect); },
+}));
+
+import { activePlan, MONDAY, SATURDAY } from '../../planShift/athleteMove.testSupport';
+import type { MovePlan } from '../../planShift/athleteMove';
+import { dropTargetAt } from './dropTarget';
+import type { WeekMoves } from './types';
+import { useSessionDrag } from './useSessionDrag';
+
+const card = (id: string, top: number) => ({ dataset: { dropSession: id }, getBoundingClientRect: () => ({ top, height: 40 }) });
+const day = (date: string, cards: ReturnType<typeof card>[]) => ({ dataset: { dropDate: date }, querySelectorAll: () => cards });
+const root = (found: ReturnType<typeof day> | null) =>
+    ({ elementFromPoint: () => ({ closest: () => found }) }) as unknown as Pick<Document, 'elementFromPoint'>;
+
+describe('dropTargetAt', () => {
+    const cards = [card('x', 0), card('dragged', 50), card('y', 100)];
+
+    it('counts the cards above the pointer, ignoring the dragged one', () => {
+        expect(dropTargetAt(0, 5, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 0 });
+        expect(dropTargetAt(0, 60, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 1 });
+        expect(dropTargetAt(0, 130, 'dragged', root(day('d', cards)))).toEqual({ date: 'd', position: 2 });
+    });
+
+    it('finds no target outside a day', () => {
+        expect(dropTargetAt(0, 0, 'dragged', root(null))).toBeNull();
+    });
+});
+
+describe('useSessionDrag', () => {
+    const [item] = activePlan([{ id: 'a', day: 'monday' }]).placed;
+    const keyListeners = new Map<string, (event: { key: string }) => void>();
+    let plan: MovePlan;
+    const commit = vi.fn(async () => {});
+    const announce = vi.fn();
+    const moves = { preview: () => plan, commit, announce } as unknown as WeekMoves;
+
+    beforeEach(() => {
+        mocks.slots = [];
+        plan = { kind: 'save', assignments: [] };
+        vi.clearAllMocks();
+        vi.stubGlobal('window', { innerHeight: 800, scrollBy: vi.fn() });
+        vi.stubGlobal('document', {
+            ...root(day(SATURDAY, [])),
+            addEventListener: (type: string, listener: (event: { key: string }) => void) => keyListeners.set(type, listener),
+            removeEventListener: vi.fn(),
+        });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const Render = () => {
+        mocks.cursor = 0;
+        mocks.effects = [];
+        return useSessionDrag(moves);
+    };
+    const down = () => Render().handleProps(item).onPointerDown(
+        { button: 0, pointerId: 1, preventDefault: vi.fn(), currentTarget: { setPointerCapture: vi.fn() } } as never);
+    const over = () => Render().handleProps(item).onPointerMove({ clientX: 10, clientY: 300 } as never);
+    const up = () => Render().handleProps(item).onPointerUp();
+
+    it('saves the drop the pointer ends on', () => {
+        down();
+        over();
+        expect(Render().drag?.target).toEqual({ date: SATURDAY, position: 0 });
+        up();
+        expect(commit).toHaveBeenCalledWith({ sessionId: 'a', fromDate: MONDAY, toDate: SATURDAY, position: 0 });
+        expect(Render().drag).toBeNull();
+    });
+
+    it('writes nothing for a refused drop and says why', () => {
+        plan = { kind: 'refused', message: 'Not there.' };
+        down();
+        over();
+        up();
+        expect(commit).not.toHaveBeenCalled();
+        expect(announce).toHaveBeenCalledWith('Not there.');
+    });
+
+    it('writes nothing for a drop that changes nothing', () => {
+        plan = { kind: 'noop' };
+        down();
+        over();
+        up();
+        expect(commit).not.toHaveBeenCalled();
+    });
+
+    it.each(['pointercancel', 'Escape'])('is abandoned on %s', reason => {
+        down();
+        over();
+        if (reason === 'Escape') {
+            Render();
+            mocks.effects.forEach(effect => effect());
+            keyListeners.get('keydown')!({ key: 'Escape' });
+        } else Render().handleProps(item).onPointerCancel();
+        up();
+        expect(commit).not.toHaveBeenCalled();
+    });
+});

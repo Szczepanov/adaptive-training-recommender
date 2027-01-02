@@ -287,3 +287,13 @@
 .plan-overlay-recovery-card .plan-retry-btn[aria-disabled='true'] {
   cursor: progress;
 }
+
+.plan-move-announcement {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.plan-move-announcement:empty {
+  margin: 0;
+}

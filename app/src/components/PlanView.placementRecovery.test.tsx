@@ -95,7 +95,7 @@ function render() {
 }
 const find = (elements: ReactElement<Props>[], type: unknown) => elements.find(item => item.type === type);
 
-const plan = { planId: 'autumn-block', revision: 2, title: 'Autumn block' };
+const plan = { planId: 'autumn-block', revision: 2, title: 'Autumn block', startDate: '2026-08-17', sessions: [] };
 const active = (overrides: Record<string, unknown> = {}) => ({ status: 'AVAILABLE', revision: 'r', data: {
     header: { contentHash: 'h' }, plan, placement: null, placed: [], ...overrides } });
 
@@ -162,7 +162,7 @@ describe('PlanView placement overlay recovery (#1172)', () => {
         const elements = await mount();
         await (find(elements, ExternalPlanWeek)!.props.onChooseDate as (id: string, date: string) => Promise<void>)('w1-a', '2026-08-20');
         expect(mocks.savePlacement).toHaveBeenCalledWith('athlete-a', { planId: 'autumn-block', revision: 2,
-            assignments: [{ sessionId: 'w1-a', date: '2026-08-20', status: 'moved' }] });
+            assignments: [{ sessionId: 'w1-a', date: '2026-08-20', status: 'moved' }] }, {}, { verify: expect.any(Function) });
     });
 
     it('reloads instead of overwriting when the dates changed after the screen loaded (ADR-0055)', async () => {
@@ -171,7 +171,8 @@ describe('PlanView placement overlay recovery (#1172)', () => {
         const loads = mocks.activePlan.mock.calls.length;
         mocks.savePlacement.mockRejectedValueOnce(new PlacementChangedError());
         await (find(elements, ExternalPlanWeek)!.props.onChooseDate as (id: string, date: string) => Promise<void>)('w1-a', '2026-08-20').catch(() => undefined);
-        expect(mocks.savePlacement).toHaveBeenCalledWith('athlete-a', expect.anything(), {}, { expectedUpdatedAt: 'seen' });
+        expect(mocks.savePlacement).toHaveBeenCalledWith('athlete-a', expect.anything(), {},
+            expect.objectContaining({ expectedUpdatedAt: 'seen' }));
         expect(mocks.activePlan.mock.calls.length).toBeGreaterThan(loads);
         expect(find(render(), ExternalPlanWeek)?.props.writeError).toContain('Your plan just changed');
     });

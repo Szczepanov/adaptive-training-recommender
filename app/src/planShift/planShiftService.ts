@@ -145,8 +145,12 @@ async function restartPlan(userId: string, today: string, startOn: string,
         writer: () => (options.coach ? { coach: options.coach } : {}) });
 }
 
-const withAssignment = (assignments: readonly ExternalPlacementAssignment[], next: ExternalPlacementAssignment): ExternalPlacementAssignment[] =>
-    [...assignments.filter(item => item.sessionId !== next.sessionId), next];
+/** Replaces a session's entry; its position on the day survives while the date does. */
+function withAssignment(assignments: readonly ExternalPlacementAssignment[], next: ExternalPlacementAssignment): ExternalPlacementAssignment[] {
+    const previous = assignments.find(item => item.sessionId === next.sessionId);
+    const dayOrder = previous?.date === next.date ? previous.dayOrder : undefined;
+    return [...assignments.filter(item => item !== previous), dayOrder === undefined ? next : { ...next, dayOrder }];
+}
 
 /** Records that a session was done on its planned date without being logged in the app. */
 async function markDone(userId: string, today: string, sessionId: string, date: string, coach?: CoachWriteContext): Promise<void> {

@@ -183,6 +183,8 @@ export interface PlacementInput {
         reason?: { code: string; note?: string } | null;
         /** Moved rows: the date the session sat on just before this move. */
         movedFrom?: string;
+        /** Position on a shared date, when the athlete chose one. */
+        dayOrder?: number;
     }[];
 }
 

@@ -154,11 +154,18 @@ describe('placement outcome in the ledger export (Phase 3)', () => {
         expect(outcomes(laterRepair).s.value).toBe('missed');
 
         // A date the session sat on after the window end is outside the evidence read.
-        const pastWindowEnd = withPlacements([placed('s', '2026-11-25')], { placementHistory: [
-            event('2026-11-15', [{ ...placed('s', '2026-11-16'), date: '2026-11-25' }]),
-            event('2026-11-16', [placed('s', '2026-11-25')], [{ ...placed('s', '2026-11-16'), date: '2026-11-25' }]),
+        const pastWindowEnd = withPlacements([placed('s', '2026-11-19')], { placementHistory: [
+            event('2026-11-15', [{ ...placed('s', '2026-11-16'), date: '2026-11-19' }]),
+            event('2026-11-19', [placed('s', '2026-11-19')], [{ ...placed('s', '2026-11-16'), date: '2026-11-19' }]),
         ] });
-        expect(outcomes(pastWindowEnd).s.value).toBe('unknown');
+        const shortWindow = buildLedgerExport(fullInput({ records: pastWindowEnd, window: { startDate: '2026-11-07', endDate: '2026-11-18' } }));
+        expect(shortWindow.coachingHistory.placements.items[0].fields.outcome.value).toBe('unknown');
+
+        // Moved off a date before it arrived (done ahead of its day): no attempt can have happened there.
+        const neverReached = withPlacements([placed('s', '2026-11-25')], { placementHistory: [
+            event('2026-11-16', [placed('s', '2026-11-25')]),
+        ] });
+        expect(outcomes(neverReached).s.value).toBe('missed');
 
         // A dropped session that was moved earlier without a from-date stays unknown too.
         const droppedAfterLegacyMove = withPlacements([{ sessionId: 's', date: '2026-11-18', status: 'dropped' }], { placementHistory: [

@@ -434,6 +434,60 @@ emulatorDescribe('automatic plan shift (real rules and transactions)', () => {
             expect(shown.status === 'AVAILABLE' && shown.data.placed.find(item => item.session.id === 'b')?.date).toBe(THU);
         });
 
+        it('republishing keeps sessions moved ahead of the start on their dates and order, startable from the new version only', async () => {
+            const athlete = await athleteWith(threeSessions(), false);
+            await grantCoach();
+            const early = plus(MON, -2);
+            await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1, assignments: [
+                { sessionId: 'a', date: early, status: 'moved', movedFrom: MON, dayOrder: 2 },
+                { sessionId: 'b', date: early, status: 'moved', movedFrom: WED, dayOrder: 1 }] });
+            expect(await athlete.dates(early)).toEqual({ a: early, b: early, c: plus(MON, 4) });
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.plan.startDate).toBe(plus(MON, -7));
+            expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+            wiring.db = athlete.db;
+            expect(await athlete.dates(early)).toEqual({ a: early, b: early, c: plus(MON, 4) });
+            const { placement, plan } = await athlete.active(early);
+            expect(plan.revision).toBe(2);
+            expect(Object.fromEntries(placement?.assignments.map(item => [item.sessionId, item.dayOrder]) ?? [])).toMatchObject({ a: 2, b: 1 });
+            await expect(athlete.start('a', early)).rejects.toMatchObject({ name: 'SessionMovedError' });
+            await expect(athlete.start('b', early, { revision: 2 })).resolves.toBe(`exec-b-${early}`);
+        });
+
+        it.each([['Sunday', -1], ['Monday', 0]])(
+            'a session moved ahead and not done is shifted on %s, also after two republishes', async (_day, offset) => {
+                const athlete = await athleteWith(threeSessions());
+                await grantCoach();
+                const early = plus(MON, -2);
+                const today = plus(MON, offset);
+                await athlete.externalPlanService.savePlacement(ATHLETE, { planId: PLAN, revision: 1, assignments: [
+                    { sessionId: 'a', date: early, status: 'moved', movedFrom: MON }] });
+                const { coach, openPlanForEditing, publishPlan } = await editor();
+                for (const revision of [2, 3]) {
+                    const opened = await openPlanForEditing(ATHLETE, early);
+                    if (opened.kind !== 'ready') throw new Error(opened.kind);
+                    expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision });
+                }
+                wiring.db = athlete.db;
+                expect((await athlete.dates(early)).a).toBe(early);
+                expect(await athlete.planShiftService.run(ATHLETE, today)).toEqual({ kind: 'shifted' });
+                expect((await athlete.dates(today)).a).toBe(today);
+            });
+
+        it('a version imported ahead of its start can be republished effective today', async () => {
+            const athlete = await device(ATHLETE);
+            const early = plus(MON, -2);
+            expect((await athlete.externalPlanService.import(ATHLETE, threeSessions(), early)).status).toBe('AVAILABLE');
+            await grantCoach();
+            const { coach, openPlanForEditing, publishPlan } = await editor();
+            const opened = await openPlanForEditing(ATHLETE, early);
+            if (opened.kind !== 'ready') throw new Error(opened.kind);
+            expect(opened.draft.effectiveFrom).toBe(early);
+            expect(await publishPlan(ATHLETE, early, opened.draft, coach.coach('plan'))).toEqual({ kind: 'published', revision: 2 });
+        });
+
         it('a stale screen cannot start a session that a new version has replaced', async () => {
             const athlete = await athleteWith(threeSessions());
             await grantCoach();
