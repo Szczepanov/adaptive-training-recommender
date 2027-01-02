@@ -119,6 +119,36 @@ export function rebasePlan(plan: AnyExternalTrainingPlan, shown: readonly ShownS
     };
 }
 
+/**
+ * Puts sessions of an edited draft back as `stored` has them, on the calendar dates given. The
+ * draft may start later than `stored`, so a week number cannot be copied across: the date is,
+ * and the draft starts whole weeks earlier when it has to. Other sessions keep their dates.
+ */
+export function restoreSessions(draft: ExternalTrainingPlanV6, stored: ExternalTrainingPlanV6,
+    dates: ReadonlyMap<string, string>): ExternalTrainingPlanV6 {
+    if (dates.size === 0) return draft;
+    const earliest = [...dates.values()].sort()[0];
+    const source = startingEarlier(draft, earliest < draft.startDate ? Math.ceil(getDayDiff(draft.startDate, earliest) / 7) : 0);
+    const restored = new Map(stored.sessions.flatMap(session => {
+        const date = dates.get(session.id);
+        return date ? [[session.id, { ...session, placement: { ...session.placement, ...planDayOf(source.startDate, date) } }] as const] : [];
+    }));
+    // A replacement for a session that is back would name one that is still in the plan.
+    const kept = source.sessions.map(session => {
+        if (restored.has(session.id)) return restored.get(session.id)!;
+        if (!session.replacesSessionId || !restored.has(session.replacesSessionId)) return session;
+        const { replacesSessionId: _replaced, ...plain } = session;
+        void _replaced;
+        return plain;
+    });
+    const sessions = [...kept, ...[...restored.values()].filter(session => !kept.some(item => item.id === session.id))];
+    return {
+        ...source,
+        weekCount: weeksNeeded(source.startDate, source.weekCount, [...dates.values()]),
+        sessions: keepIntactBundles(stored.sessions, sessions),
+    };
+}
+
 export interface CarriedPlacement {
     /** Sessions that need a saved entry to be shown at all: those moved ahead of the start. */
     pinned?: ReadonlySet<string>;

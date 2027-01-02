@@ -59,17 +59,24 @@ describe('useSessionDrag', () => {
     let plan: MovePlan;
     const commit = vi.fn(async () => {});
     const announce = vi.fn();
-    const moves = { preview: () => plan, commit, announce } as unknown as WeekMoves;
+    const canStart = vi.fn(() => true);
+    const moves = { preview: () => plan, commit, announce, canStart } as unknown as WeekMoves;
+    const frames: (() => void)[] = [];
+    const scrollBy = vi.fn((_x: number, y: number) => { window.scrollY += y; });
+    const nextFrame = () => frames.splice(0).forEach(run => run());
 
     beforeEach(() => {
         mocks.slots = [];
         mocks.deps = [];
         plan = { kind: 'save', assignments: [] };
         vi.clearAllMocks();
-        vi.stubGlobal('window', { innerHeight: 800, scrollBy: vi.fn(), removeEventListener: vi.fn(),
+        frames.length = 0;
+        vi.stubGlobal('window', { innerHeight: 800, scrollY: 0, scrollBy, removeEventListener: vi.fn(),
+            requestAnimationFrame: (run: () => void) => frames.push(run), cancelAnimationFrame: () => { frames.length = 0; },
             addEventListener: (type: string, listener: () => void) => keyListeners.set(type, listener) });
         vi.stubGlobal('document', {
             ...root(day(SATURDAY, [])),
+            documentElement: { scrollHeight: 840 },
             addEventListener: (type: string, listener: (event: { key: string }) => void) => keyListeners.set(type, listener),
             removeEventListener: vi.fn(),
         });
@@ -102,6 +109,52 @@ describe('useSessionDrag', () => {
         expect(Render().drag?.target?.date).toBe(MONDAY);
         up();
         expect(commit).toHaveBeenCalledWith({ sessionId: 'a', fromDate: MONDAY, toDate: MONDAY, position: 0 });
+    });
+
+    const overEdge = () => Render().handleProps(item).onPointerMove({ clientX: 10, clientY: 780 } as never);
+
+    it('keeps scrolling under a pointer resting at the edge, until the page ends', () => {
+        down();
+        Render();
+        expect(frames).toHaveLength(0);
+        overEdge();
+        expect(scrollBy).toHaveBeenCalledTimes(1);
+        nextFrame();
+        nextFrame();
+        expect(scrollBy).toHaveBeenCalledTimes(3);
+        // 40px of page left: three steps of 16 reach it.
+        nextFrame();
+        expect(scrollBy).toHaveBeenCalledTimes(3);
+        expect(frames).toHaveLength(0);
+    });
+
+    it.each(['release', 'pointercancel', 'Escape', 'lost capture', 'unmount'])('stops scrolling on %s', reason => {
+        const cleanups: (() => void)[] = [];
+        const Run = () => {
+            mocks.cursor = 0;
+            mocks.effects = [];
+            const result = useSessionDrag(moves);
+            mocks.effects.forEach(effect => { const cleanup = effect(); if (typeof cleanup === 'function') cleanups.push(cleanup as () => void); });
+            return result;
+        };
+        down();
+        Run().handleProps(item).onPointerMove({ clientX: 10, clientY: 780 } as never);
+        Run();
+        expect(frames).toHaveLength(1);
+        if (reason === 'release') Run().handleProps(item).onPointerUp();
+        if (reason === 'pointercancel') Run().handleProps(item).onPointerCancel();
+        if (reason === 'Escape') keyListeners.get('keydown')!({ key: 'Escape' });
+        if (reason === 'lost capture') Run().handleProps(item).onLostPointerCapture();
+        if (reason === 'unmount') cleanups.forEach(cleanup => cleanup());
+        else nextFrame();
+        expect(frames).toHaveLength(0);
+        expect(scrollBy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start while a save is pending', () => {
+        canStart.mockReturnValueOnce(false);
+        down();
+        expect(Render().drag).toBeNull();
     });
 
     it('saves the drop the pointer ends on', () => {

@@ -7,6 +7,7 @@ import type { WeekMoves } from './planWeek/types';
 
 const source = activePlan([{ id: 'z', day: 'monday' }, { id: 'a', day: 'monday' }, { id: 'f', day: 'tuesday', flexibility: 'fixed' }]);
 const moves: WeekMoves = {
+    canStart: () => true,
     isMovable: item => isMovable(item, SATURDAY), preview: () => ({ kind: 'noop' }), commit: vi.fn(), announce: vi.fn(),
     focusSessionId: null, onFocused: vi.fn(),
 };

@@ -142,6 +142,21 @@ describe('PlanView athlete moves before a plan starts', () => {
         await expect((week().props.moves as WeekMoves).commit(toToday)).resolves.toBeNull();
     });
 
+    it('refuses to start another move while saving, and still says so once the save is done', async () => {
+        const moves = await mount();
+        let finish: () => void = () => {};
+        mocks.save.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+        expect(moves.canStart()).toBe(true);
+        const pending = moves.commit(toToday);
+        expect((week().props.moves as WeekMoves).canStart()).toBe(false);
+        expect(announced()).toBe('Your last move is still being saved. Wait a moment before moving another session.');
+        await vi.waitFor(() => { if (mocks.save.mock.calls.length === 0) throw new Error('not saving'); });
+        finish();
+        await pending;
+        expect(announced()).toBe('Session a moved to Saturday 2 January. The move you tried while it was saving did not start; try it again.');
+        expect((week().props.moves as WeekMoves).canStart()).toBe(true);
+    });
+
     it('ignores a second move while one is being saved', async () => {
         const moves = await mount();
         await Promise.all([moves.commit(toToday), moves.commit(toToday)]);

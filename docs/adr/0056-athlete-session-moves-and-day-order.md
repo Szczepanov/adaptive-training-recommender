@@ -39,8 +39,10 @@ there. Several sessions on one day had no order the athlete could change.
    renumbers every week-relative field, so absolute dates do not change. Publishing stores an
    assignment for each moved-ahead session, and keeps chosen day order where it still differs from
    the default. A moved-ahead session shown today or earlier that was started is not replaced,
-   whenever the new version takes effect: the coach's draft keeps it as it was for a retry. A
-   pasted plan that would replace one started today is refused.
+   whenever the new version takes effect: the coach's draft keeps it as it was, on its
+   calendar date, for a retry. A pasted new version of the same plan that would replace one
+   started today is refused, whichever plan governs today. Another plan that starts later takes
+   no such day and is not refused. While a move is being saved no other move can be started.
 
 ## Consequences
 

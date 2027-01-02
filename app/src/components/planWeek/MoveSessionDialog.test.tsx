@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0 }));
+const mocks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, focus: vi.fn(), dismiss: undefined as unknown }));
 vi.mock('react', async importOriginal => ({
     ...await importOriginal<typeof import('react')>(),
     useState: (initial: unknown) => {
@@ -9,13 +9,16 @@ vi.mock('react', async importOriginal => ({
         if (!(index in mocks.slots)) mocks.slots[index] = initial;
         return [mocks.slots[index], (value: unknown) => { mocks.slots[index] = value; }];
     },
-    useRef: () => ({ current: null }),
+    useRef: () => ({ current: { focus: mocks.focus } }),
 }));
 vi.mock('react-dom', () => ({ createPortal: (node: unknown) => node }));
-vi.mock('../useOverlayDialog', () => ({ useOverlayDialog: () => {} }));
+vi.mock('../useOverlayDialog', () => ({ useOverlayDialog: (_open: boolean, _panel: unknown, onDismiss?: () => void) => {
+    mocks.dismiss = onDismiss;
+} }));
 
 import { planAthleteMove, isMovable } from '../../planShift/athleteMove';
 import { activePlan, context, MONDAY, SATURDAY } from '../../planShift/athleteMove.testSupport';
+import { PlacementReasonPicker } from '../PlacementReasonPicker';
 import { MoveSessionDialog } from './MoveSessionDialog';
 import type { WeekMoves } from './types';
 
@@ -31,7 +34,7 @@ vi.stubGlobal('document', { body: {} });
 const commit = vi.fn(async (): Promise<string | null> => null);
 const onClose = vi.fn();
 const moves: WeekMoves = { isMovable: item => isMovable(item, SATURDAY), preview: move => planAthleteMove(source, move, context(source)),
-    commit, announce: vi.fn(), focusSessionId: null, onFocused: vi.fn() };
+    commit, canStart: () => true, announce: vi.fn(), focusSessionId: null, onFocused: vi.fn() };
 const render = () => {
     mocks.cursor = 0;
     return walk(MoveSessionDialog({ item: source.placed.find(item => item.session.id === 'a')!,
@@ -66,6 +69,26 @@ describe('MoveSessionDialog', () => {
         expect(selects()[0].props.value).toBe(SATURDAY);
         await (saveButton().props.onClick as () => Promise<void>)();
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds every control and dismissal while saving, and releases them after a failure', async () => {
+        let finish: (error: string | null) => void = () => {};
+        commit.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        choose(0, '2027-01-06');
+        const held = () => {
+            const elements = render();
+            return [...elements.filter(element => element.type === 'select' || element.type === PlacementReasonPicker),
+                elements.find(element => element.props.className === 'external-week-cancel')!].map(element => element.props.disabled === true);
+        };
+        const pending = (saveButton().props.onClick as () => Promise<void>)();
+        // Focus leaves the button that is about to be disabled without leaving the dialog.
+        expect(mocks.focus).toHaveBeenCalled();
+        expect(held()).toEqual([true, true, true, true]);
+        expect(mocks.dismiss).toBeUndefined();
+        finish('That change could not be saved.');
+        await pending;
+        expect(held()).toEqual([false, false, false, false]);
+        expect(mocks.dismiss).toBe(onClose);
     });
 
     it('uses the shared overlay geometry', () => {

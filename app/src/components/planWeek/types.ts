@@ -8,6 +8,8 @@ export interface WeekMoves {
     preview: (move: SessionMove) => MovePlan;
     /** Saves, and announces the result. Resolves to null on success, otherwise to why it did not save. */
     commit: (move: SessionMove) => Promise<string | null>;
+    /** False while a save is pending, after announcing why. Ask before a drag or the Move panel. */
+    canStart: () => boolean;
     announce: (message: string) => void;
     /** `sessionKey` of the card that takes focus once the week is shown again. */
     focusSessionId: string | null;

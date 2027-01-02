@@ -56,6 +56,7 @@ async function candidateFor(latest: ExternalPlanHeader, request: PreStartRequest
         plan,
         placement: placement.data,
         placed: annotateDayOrder(resolvePlacement(plan, placement.data, { fixedActivities: request.fixedActivities }), plan, placement.data),
+        fixedActivities: request.fixedActivities,
     };
 }
 

@@ -64,7 +64,8 @@ export function WeekMatrix({ days, sessions, findings, restDates, expandedIds, m
                                     index={index}
                                     count={items.length}
                                     isExpanded={expandedIds.has(sessionKey(item))}
-                                    move={!card.isLocked && moves?.isMovable(item) ? { onOpen: onOpenMove, handleProps: handleProps(item) } : undefined}
+                                    move={!card.isLocked && moves?.isMovable(item)
+                                        ? { onOpen: opened => { if (moves.canStart()) onOpenMove(opened); }, handleProps: handleProps(item) } : undefined}
                                     isDragged={isDraggedCard(drag, item)}
                                     isDropBefore={drop.beforeId === item.session.id}
                                     shouldFocus={moves?.focusSessionId === sessionKey(item)}

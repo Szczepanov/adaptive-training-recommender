@@ -9,6 +9,9 @@ vi.mock('../services/sessionOccurrenceService', () => ({
     sessionOccurrenceService: { getOccurrencesInRangeState: vi.fn(async () => ({ status: 'AVAILABLE', data: [] })) },
 }));
 
+import { resolvePlacement } from '../engine/externalPlacement';
+import type { FixedActivity } from '../engine/models';
+import { annotateDayOrder } from './dayOrder';
 import { movedSessionGuard } from './planShiftService';
 import type { ExternalPlacementAssignment } from '../engine/models';
 
@@ -38,5 +41,18 @@ describe('movedSessionGuard and the order of today', () => {
         expect(await guarded([on('a', '2027-01-07')])).toEqual(['a']);
         vi.clearAllMocks();
         expect(await guarded([on('c', MONDAY), on('a', MONDAY), on('b', MONDAY)])).toEqual([]);
+    });
+});
+
+describe('movedSessionGuard with a day taken by a fixed activity', () => {
+    it('resolves the new dates against the same occupancy as the shown ones', async () => {
+        const base = activePlan([{ id: 'a', day: 'monday' }, { id: 'c', day: 'friday' }]);
+        const fixedActivities = [{ date: MONDAY, isCompleted: false }] as FixedActivity[];
+        const placed = annotateDayOrder(resolvePlacement(base.plan as never, null, { fixedActivities }), base.plan, null);
+        const shownOn = placed.find(item => item.session.id === 'a')!.date;
+        expect(shownOn).not.toBe(MONDAY);
+        const verify = await movedSessionGuard('u', { ...base, placed, fixedActivities }, shownOn, [on('c', '2027-01-07')]);
+        await verify({} as never);
+        expect(mocks.assert.mock.calls[0][3]).toEqual([]);
     });
 });

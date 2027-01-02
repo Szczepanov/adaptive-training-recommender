@@ -24,7 +24,9 @@ const othersOn = (sessions: readonly DayOrderedSession[], date: string, movedId:
 
 export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: MoveSessionDialogProps) {
     const panel = useRef<HTMLDivElement>(null);
-    useOverlayDialog(true, panel, onClose);
+    const [isSaving, setIsSaving] = useState(false);
+    // Closing now would hide how the save ends, so Escape waits for it.
+    useOverlayDialog(true, panel, isSaving ? undefined : onClose);
     const movedId = item.session.id;
     const currentIndex = sortDaySessions(sessions.filter(other => other.date === item.date && occupiesDate(other.status)))
         .findIndex(other => other.session.id === movedId);
@@ -32,7 +34,6 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
     const [position, setPosition] = useState(currentIndex);
     const [reasonCode, setReasonCode] = useState<PlacementReasonCode | ''>('');
     const [reasonNote, setReasonNote] = useState('');
-    const [isSaving, setIsSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
     const others = othersOn(sessions, toDate, movedId);
     const isDateChange = toDate !== item.date;
@@ -45,6 +46,8 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
     };
     const save = async () => {
         const reason = isDateChange ? placementReasonFrom(reasonCode, reasonNote) : null;
+        // A focused button that becomes disabled would drop focus out of the dialog.
+        panel.current?.focus();
         setIsSaving(true);
         setSaveError(null);
         const error = await moves.commit({ ...move, reason });
@@ -59,27 +62,27 @@ export function MoveSessionDialog({ item, dates, sessions, moves, onClose }: Mov
                 <h4 id="external-week-move-title">Move {item.session.title}</h4>
                 <div className="external-week-field">
                     <label htmlFor="external-week-move-day">Day</label>
-                    <select id="external-week-move-day" value={toDate} onChange={event => chooseDay(event.target.value)}>
+                    <select id="external-week-move-day" value={toDate} disabled={isSaving} onChange={event => chooseDay(event.target.value)}>
                         {dates.map(date => <option key={date} value={date}>{longDayLabel(date)}{date === item.date ? ' (now)' : ''}</option>)}
                     </select>
                 </div>
                 {others.length > 0 && (
                     <div className="external-week-field">
                         <label htmlFor="external-week-move-position">Position on that day</label>
-                        <select id="external-week-move-position" value={position} onChange={event => setPosition(Number(event.target.value))}>
+                        <select id="external-week-move-position" value={position} disabled={isSaving} onChange={event => setPosition(Number(event.target.value))}>
                             <option value={0}>First</option>
                             {others.map((other, index) => <option key={other.session.id} value={index + 1}>After {other.session.title}</option>)}
                         </select>
                     </div>
                 )}
                 {isDateChange && (
-                    <PlacementReasonPicker code={reasonCode} note={reasonNote} onCodeChange={setReasonCode} onNoteChange={setReasonNote} />
+                    <PlacementReasonPicker code={reasonCode} note={reasonNote} onCodeChange={setReasonCode} onNoteChange={setReasonNote} disabled={isSaving} />
                 )}
                 <p className="external-week-drop-message" aria-live="polite">{plan.kind === 'refused' ? plan.message : ''}</p>
                 {saveError && <p className="external-week-error" role="alert">{saveError}</p>}
                 <div className="external-week-proposal-actions">
                     <button type="button" className="external-week-accept" disabled={isSaving || plan.kind !== 'save'} onClick={save}>Save move</button>
-                    <button type="button" className="external-week-cancel" onClick={onClose}>Cancel</button>
+                    <button type="button" className="external-week-cancel" disabled={isSaving} onClick={onClose}>Cancel</button>
                 </div>
             </div>
         </div>,

@@ -6,7 +6,7 @@ import { validateReplacementsAgainstPrevious } from '../sessions/externalPlanRep
 import type { ExternalTrainingPlanV6 } from '../sessions/externalPlanV6';
 import { overlayOf, plus, shiftOn } from './planShift.testSupport';
 import { executablePlan, executableSession } from './executablePlan.testSupport';
-import { MAX_PLAN_WEEKS, placementForRevision, PlanRebaseError, rebasePlan } from './rebasePlan';
+import { MAX_PLAN_WEEKS, placementForRevision, PlanRebaseError, rebasePlan, restoreSessions } from './rebasePlan';
 
 const MON = '2027-01-04';
 const resolve = (plan: ExternalTrainingPlanV6, overlay: Parameters<typeof resolvePlacement>[1] = null) =>
@@ -124,5 +124,23 @@ describe('rebasePlan with sessions moved ahead of the start', () => {
         expect(placementForRevision(double, new Set(), [], { dayOrders: new Map([['a', 2], ['b', 1]]) })).toEqual([
             { sessionId: 'a', date: MON, status: 'planned', dayOrder: 2 }, { sessionId: 'b', date: MON, status: 'planned', dayOrder: 1 }]);
         expect(placementForRevision(double, new Set(), [], { dayOrders: new Map([['a', 1], ['b', 2]]) })).toEqual([]);
+    });
+});
+
+describe('restoreSessions', () => {
+    const stored = executablePlan([executableSession('a', 1, 'monday'), executableSession('b', 1, 'wednesday')]);
+    const draft = { ...executablePlan([executableSession('b', 1, 'wednesday')]),
+        restDays: [{ id: 'rest', week: 1, day: 'thursday' as const }] };
+
+    it('starts the draft earlier when the date precedes it, keeping every other date', () => {
+        const next = restoreSessions(draft, stored, new Map([['a', plus(MON, -2)]]));
+        expect(next).toMatchObject({ startDate: plus(MON, -7), weekCount: draft.weekCount + 1, restDays: [{ week: 2 }] });
+        expect(datesOf(resolve(next))).toEqual({ a: plus(MON, -2), b: plus(MON, 2) });
+        expect(validateExternalPlanImport(next).errors).toEqual([]);
+    });
+
+    it('refuses to grow past the longest plan', () => {
+        const full = { ...draft, weekCount: MAX_PLAN_WEEKS };
+        expect(() => restoreSessions(full, stored, new Map([['a', plus(MON, -2)]]))).toThrow(PlanRebaseError);
     });
 });

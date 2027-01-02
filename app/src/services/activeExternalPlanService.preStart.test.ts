@@ -83,6 +83,15 @@ describe('a session moved ahead of the plan start', () => {
     });
 });
 
+describe('the occupancy a plan was resolved with', () => {
+    it.each(['2027-01-02', '2027-01-04'])('is kept on the active plan for %s, for whoever resolves it again', async date => {
+        const { service } = await serviceFor([upcoming()]);
+        const fixed = [{ date: '2027-01-08', isCompleted: false }] as never[];
+        const state = await service.getActivePlanState('u1', date, fixed);
+        expect(state.status === 'AVAILABLE' && state.data.fixedActivities).toEqual(fixed);
+    });
+});
+
 describe('a read failure among plans holding a date ahead of their start', () => {
     const older = () => upcoming({ plan: plan('older-block', '2027-01-04'), importedAt: '2026-12-01T08:00:00Z',
         overlay: moved('older-block', '2027-01-02') });

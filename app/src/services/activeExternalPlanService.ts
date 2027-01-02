@@ -31,6 +31,8 @@ export interface ActiveExternalPlan {
     placement: ExternalPlanPlacement | null;
     /** Every session resolved to a date, overlay applied. */
     placed: readonly PlacedSession[];
+    /** The occupancy `placed` was resolved with: resolving new dates without it can show other ones. */
+    fixedActivities?: readonly FixedActivity[];
     /**
      * #1172: set only for callers that opt in with `degradeInvalidPlacement`. The stored
      * overlay is unreadable, so `placement` is null and `placed` uses the plan's own dates.
@@ -585,6 +587,7 @@ export class ActiveExternalPlanService {
                     plan: revision.data,
                     placement,
                     placed: annotateDayOrder(resolvePlacement(revision.data, placement, { fixedActivities }), revision.data, placement),
+                    fixedActivities,
                     ...(overlayInvalid ? { placementOverlayInvalid: true as const } : {}),
                 });
                 break;

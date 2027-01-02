@@ -90,7 +90,8 @@ function reorderedToday(before: readonly DayOrderedSession[], after: readonly Da
 export async function movedSessionGuard(userId: string, active: ActiveExternalPlan, today: string,
     next: readonly ExternalPlacementAssignment[]): Promise<(transaction: Transaction) => Promise<void>> {
     const overlay = { userId, planId: active.plan.planId, revision: active.plan.revision, assignments: [...next], updatedAt: '' };
-    const placed = annotateDayOrder(resolvePlacement(active.plan as ExternalTrainingPlan, overlay), active.plan, overlay);
+    const resolved = resolvePlacement(active.plan as ExternalTrainingPlan, overlay, { fixedActivities: active.fixedActivities });
+    const placed = annotateDayOrder(resolved, active.plan, overlay);
     const after = new Map(placed.map(item => [item.session.id, item]));
     const leaving = active.placed.filter(item => {
         const target = after.get(item.session.id);

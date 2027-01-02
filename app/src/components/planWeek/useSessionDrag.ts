@@ -14,10 +14,17 @@ export interface DragState {
 const SCROLL_EDGE_PX = 64;
 const SCROLL_STEP_PX = 16;
 
-/** The handle owns `touch-action: none`, so the page does not scroll by itself during a drag. */
-function scrollNearEdge(y: number): void {
-    if (y < SCROLL_EDGE_PX) window.scrollBy(0, -SCROLL_STEP_PX);
-    else if (y > window.innerHeight - SCROLL_EDGE_PX) window.scrollBy(0, SCROLL_STEP_PX);
+/** The step for a pointer near an edge the page can still scroll towards, otherwise zero. */
+function edgeStep(y: number): number {
+    if (y < SCROLL_EDGE_PX) return window.scrollY > 0 ? -SCROLL_STEP_PX : 0;
+    if (y <= window.innerHeight - SCROLL_EDGE_PX) return 0;
+    // A fractional scroll position can stop just short of the height.
+    return window.scrollY + window.innerHeight < document.documentElement.scrollHeight - 1 ? SCROLL_STEP_PX : 0;
+}
+
+function stopFrame(frame: { current: number | null }): void {
+    if (frame.current !== null) window.cancelAnimationFrame(frame.current);
+    frame.current = null;
 }
 
 /** Dragging by pointer events, so mouse and touch behave the same. Escape and pointercancel abort. */
@@ -40,6 +47,18 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         update({ ...state, target, plan });
     };
 
+    const frame = useRef<number | null>(null);
+    // The handle owns `touch-action: none`, so the page does not scroll by itself during a drag,
+    // and a pointer resting at an edge sends no more events.
+    const scrollAtEdge = () => {
+        frame.current = null;
+        const point = lastPoint.current;
+        const step = current.current && point ? edgeStep(point.y) : 0;
+        if (step === 0) return;
+        window.scrollBy(0, step);
+        frame.current = window.requestAnimationFrame(scrollAtEdge);
+    };
+
     const latestRetarget = useRef(retarget);
     useEffect(() => { latestRetarget.current = retarget; });
 
@@ -58,6 +77,7 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         return () => {
             document.removeEventListener('keydown', cancelOnEscape);
             window.removeEventListener('scroll', onScroll, true);
+            stopFrame(frame);
         };
     }, [isDragging]);
 
@@ -65,6 +85,7 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         onPointerDown: (event: PointerEvent<HTMLElement>) => {
             if (!moves || event.button !== 0) return;
             event.preventDefault();
+            if (!moves.canStart()) return;
             event.currentTarget.setPointerCapture(event.pointerId);
             lastPoint.current = null;
             update({ sessionId: item.session.id, fromDate: item.date, target: null, plan: null });
@@ -72,7 +93,7 @@ export function useSessionDrag(moves: WeekMoves | undefined) {
         onPointerMove: (event: PointerEvent<HTMLElement>) => {
             if (!moves || !current.current) return;
             lastPoint.current = { x: event.clientX, y: event.clientY };
-            scrollNearEdge(event.clientY);
+            if (frame.current === null) scrollAtEdge();
             retarget();
         },
         onPointerUp: () => {
