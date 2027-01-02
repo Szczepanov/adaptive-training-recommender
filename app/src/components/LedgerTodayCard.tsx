@@ -3,6 +3,7 @@ import type { ExternalPlacementStatus, ExternalPrescriptionStep } from '../engin
 import type { InjuryConstraint } from '../ledger/models';
 import type { PlacedSession } from '../engine/externalPlacement';
 import { externalSessionDisplayPrescription } from '../engine/externalSessionProfiles';
+import { isCompletedSubjectiveCheckin } from '../engine/checkinCompletion';
 import type { PersistedFlagEvaluation } from '../ledger/flagEvaluation';
 import type { DailySubjectiveCheckin } from '../ledger/models';
 import { hasRecordedRedFlag } from '../ledger/redFlagPause';
@@ -175,6 +176,21 @@ export function LedgerTodayCard({
     fallbackIllnessRisk: todayCheckIn ? evaluateIllnessRiskSymptom(todayCheckIn) : null,
   });
 
+  const checkinPrompt = !isCompletedSubjectiveCheckin(todayCheckIn) && (
+    <div className="ledger-today-checkin-prompt">
+      <p className="ledger-today-checkin-copy">
+        {todayCheckIn ? 'Your check-in is incomplete.' : 'No check-in yet today.'}
+      </p>
+      <button
+        type="button"
+        className="ledger-today-checkin-btn"
+        onClick={() => onNavigate('checkin')}
+      >
+        {todayCheckIn ? 'Finish check-in' : 'Check in first'}
+      </button>
+    </div>
+  );
+
   if (!activeExternalPlan && hasCoach) {
     return (
       <section className="dashboard-card ledger-today-card" aria-label="Today's training plan">
@@ -182,7 +198,8 @@ export function LedgerTodayCard({
           <span className="ledger-today-kicker">Today</span>
           <h2 className="ledger-today-heading">No plan yet</h2>
         </div>
-        <p className="ledger-today-empty-copy">Your coach will add your plan here. You don&apos;t need to do anything.</p>
+        <p className="ledger-today-empty-copy">Your coach will add your plan here.</p>
+        {checkinPrompt}
       </section>
     );
   }
@@ -206,6 +223,7 @@ export function LedgerTodayCard({
             Go to Plan &amp; Import →
           </button>
         </div>
+        {checkinPrompt}
       </section>
     );
   }
@@ -236,6 +254,7 @@ export function LedgerTodayCard({
             View plan →
           </button>
         </div>
+        {checkinPrompt}
       </section>
     );
   }
@@ -312,20 +331,7 @@ export function LedgerTodayCard({
         </div>
       )}
 
-      {!todayCheckIn && (
-        <div className="ledger-today-checkin-prompt">
-          <p className="ledger-today-checkin-copy">
-            No check-in yet today. It&apos;s optional, but it records how you feel alongside today&apos;s sessions.
-          </p>
-          <button
-            type="button"
-            className="ledger-today-checkin-btn"
-            onClick={() => onNavigate('checkin')}
-          >
-            Check in first
-          </button>
-        </div>
-      )}
+      {checkinPrompt}
 
       {launchError && (
         <p className="ledger-today-error" role="alert">{launchError}</p>

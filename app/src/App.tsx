@@ -70,7 +70,13 @@ function App() {
   // owns a second live runner. An already-open pre-cutover document is surfaced only so the
   // athlete can close it without losing its partial sets; all new execution uses SessionRunner.
   const [legacyStrengthSessionId, setLegacyStrengthSessionId] = useState<string | null>(null);
-  const [activeStructuredSession, setActiveStructuredSession] = useState<SessionExecution | null>(null);
+  const [activeStructuredSession, setActiveStructuredSessionState] = useState<SessionExecution | null>(null);
+  const activeWorkoutRef = useRef(false);
+  const startupSessionLookup = useRef<Promise<SessionExecution | null> | null>(null);
+  const setActiveStructuredSession = useCallback((session: SessionExecution | null) => {
+    activeWorkoutRef.current = session?.state === 'in_progress';
+    setActiveStructuredSessionState(session);
+  }, []);
   const [activeStructuredIntent, setActiveStructuredIntent] = useState<SessionIntent | null>(null);
   const [sessionAuthoringMode, setSessionAuthoringMode] = useState<'import' | 'manual' | null>(null);
   const [sessionAuthoringDefinition, setSessionAuthoringDefinition] = useState<SessionDefinition | null>(null);
@@ -88,7 +94,7 @@ function App() {
   const setCoachDraftDirty = useCallback((dirty: boolean) => { isCoachDraftDirtyRef.current = dirty; }, []);
   const [pendingLeave, setPendingLeave] = useState<Screen | null>(null);
 
-  const loadDecisionInput = useCallback(async () => {
+  const loadDecisionInput = useCallback(async (reopened = false) => {
     if (!userId) return;
     const requestUserId = userId;
     const requestRevision = ++decisionInputRequestRevision.current;
@@ -98,8 +104,10 @@ function App() {
       if (activeUserIdRef.current === requestUserId) module.captureCurrentFlags(requestUserId);
     }).catch(() => console.warn('Flag capture could not start.'));
 
-    let isCoached = false;
     try {
+      // Resolve an existing workout before startup can choose Check-in or shift a plan.
+      if (initialRouteUserIdRef.current !== requestUserId) await startupSessionLookup.current;
+      if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
       const applyShiftOutcome = (outcome: ShiftOutcome | null) => {
         if (outcome && activeUserIdRef.current === requestUserId) setShiftOutcome(outcome);
       };
@@ -111,9 +119,8 @@ function App() {
         }));
       };
       const [coachState] = await Promise.all([readHasCoach(requestUserId), runShift()]);
-      isCoached = coachState === true;
       if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
-      setHasCoach(isCoached);
+      setHasCoach(coachState === true);
 
       const input = await decisionComposer.composeDailyDecisionInput(requestUserId);
       if (
@@ -132,9 +139,12 @@ function App() {
       const needsInitialRoute = initialRouteUserIdRef.current !== requestUserId;
       const needsDailyRoute = lastRoutedDate.current !== input.date;
       const isSafeAutoRouteScreen = currentScreenRef.current === 'home' || currentScreenRef.current === 'checkin';
-      if (needsInitialRoute || (needsDailyRoute && isSafeAutoRouteScreen)) {
-        const checkinComplete = hasCompletedSubjectiveCheckinForDecision(input);
-        const checkinRequired = !isCoached && requiresCurrentCheckin(input.date, checkinComplete, getLocalDateString());
+      const checkinRequired = !activeWorkoutRef.current && requiresCurrentCheckin(
+        input.date, hasCompletedSubjectiveCheckinForDecision(input), getLocalDateString(),
+      );
+      const shouldPromptOnReopen = reopened && document.visibilityState === 'visible'
+        && currentScreenRef.current === 'home' && checkinRequired;
+      if (needsInitialRoute || (needsDailyRoute && isSafeAutoRouteScreen && !activeWorkoutRef.current) || shouldPromptOnReopen) {
         const nextScreen: Screen = checkinRequired
           ? 'checkin'
           : needsInitialRoute
@@ -179,7 +189,7 @@ function App() {
       if (initialRouteUserIdRef.current !== requestUserId) {
         initialRouteUserIdRef.current = requestUserId;
         lastRoutedDate.current = getLocalDateString();
-        const fallbackScreen: Screen = isCoached ? 'home' : 'checkin';
+        const fallbackScreen: Screen = activeWorkoutRef.current ? readScreenRoute(window.location) ?? 'home' : 'checkin';
         currentScreenRef.current = fallbackScreen;
         setScreen(fallbackScreen);
         window.history.replaceState(window.history.state, '', screenRouteUrl(window.location, fallbackScreen));
@@ -251,18 +261,20 @@ function App() {
     setOnboardingDismissed(isOnboardingDismissedForUser(userId));
     if (!userId || authPhase !== 'AUTHENTICATED') return;
     let cancelled = false;
-    Promise.allSettled([
-      // Read-only cutover check. We retain the legacy service so an in-progress v1 document
-      // can be closed explicitly, but no production path starts or resumes it in the old UI.
-      strengthSessionService.findActiveSession(userId),
-      sessionExecutionService.findInProgressExecution(userId),
-    ]).then(async ([strengthResult, structuredResult]) => {
+    // The legacy read only exposes an action to close a pre-cutover document.
+    void strengthSessionService.findActiveSession(userId).catch(() => null).then(legacyStrength => {
+      if (!cancelled) setLegacyStrengthSessionId(legacyStrength?.sessionId ?? null);
+    });
+    startupSessionLookup.current = sessionExecutionService.findInProgressExecution(userId)
+      .catch(() => null)
+      .then(structured => {
+        if (cancelled) return null;
+        setActiveStructuredSession(structured);
+        dailyShift.setSessionRunning(activeWorkoutRef.current);
+        return structured;
+      });
+    void startupSessionLookup.current.then(async structured => {
       if (cancelled) return;
-      const legacyStrength = strengthResult.status === 'fulfilled' ? strengthResult.value : null;
-      setLegacyStrengthSessionId(legacyStrength?.sessionId ?? null);
-      const structured = structuredResult.status === 'fulfilled' ? structuredResult.value : null;
-      setActiveStructuredSession(structured);
-      setActiveStructuredIntent(null);
       if (structured?.state === 'in_progress' && structured.occurrenceId) {
         try {
           const attempt = await assessmentAttemptService.findInProgressAttempt(
@@ -288,7 +300,7 @@ function App() {
       }
     });
     return () => { cancelled = true; };
-  }, [userId, authPhase]);
+  }, [userId, authPhase, dailyShift, setActiveStructuredSession]);
 
   useEffect(() => {
     if (userId && authPhase === 'AUTHENTICATED') {
@@ -301,12 +313,17 @@ function App() {
 
     const refreshIfCalendarDayChanged = () => {
       const isSafeAutoRouteScreen = currentScreenRef.current === 'home' || currentScreenRef.current === 'checkin';
-      if (isSafeAutoRouteScreen && lastRoutedDate.current !== getLocalDateString()) {
+      if (isSafeAutoRouteScreen && !activeWorkoutRef.current && lastRoutedDate.current !== getLocalDateString()) {
         void loadDecisionInput();
       }
     };
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshIfCalendarDayChanged();
+      if (document.visibilityState !== 'visible' || activeWorkoutRef.current) return;
+      if (currentScreenRef.current === 'home') {
+        void loadDecisionInput(true);
+      } else {
+        refreshIfCalendarDayChanged();
+      }
     };
 
     const intervalId = window.setInterval(refreshIfCalendarDayChanged, 60_000);
@@ -339,6 +356,7 @@ function App() {
     // Back or visible navigation minimizes it; the Resume banner restores the same execution.
     if (
       (newScreen === 'home' || newScreen === 'checkin')
+      && !activeWorkoutRef.current
       && lastRoutedDate.current !== getLocalDateString()
     ) {
       void loadDecisionInput();
