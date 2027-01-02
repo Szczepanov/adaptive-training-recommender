@@ -63,6 +63,7 @@ function App() {
   const [initialRouteUserId, setInitialRouteUserId] = useState<string | null>(null);
   const initialRouteUserIdRef = useRef<string | null>(null);
   const lastRoutedDate = useRef<string | null>(null);
+  const completedCheckinDate = useRef<string | null>(null);
   const decisionInputRequestRevision = useRef(0);
   const activeUserIdRef = useRef<string | null>(userId);
   const currentScreenRef = useRef<Screen>(screen);
@@ -82,7 +83,7 @@ function App() {
   const [sessionAuthoringDefinition, setSessionAuthoringDefinition] = useState<SessionDefinition | null>(null);
   const [sessionLaunch, setSessionLaunch] = useState<PreparedSessionLaunch | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isOnboardingDismissedForUser(userId));
-  // ADR-0055. The shift runs before the day is composed, once per day, never during a session.
+  // ADR-0055. The shift is checked before Home opens, once per day, outside active sessions.
   const [hasCoach, setHasCoach] = useState(false);
   const [shiftOutcome, setShiftOutcome] = useState<ShiftOutcome | null>(null);
   const [planJustChanged, setPlanJustChanged] = useState(false);
@@ -105,24 +106,25 @@ function App() {
     }).catch(() => console.warn('Flag capture could not start.'));
 
     try {
-      // Resolve an existing workout before startup can choose Check-in or shift a plan.
-      if (initialRouteUserIdRef.current !== requestUserId) await startupSessionLookup.current;
-      if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
       const applyShiftOutcome = (outcome: ShiftOutcome | null) => {
         if (outcome && activeUserIdRef.current === requestUserId) setShiftOutcome(outcome);
       };
       const runShift = async () => {
+        // Coach status and daily input are independent of workout resume and plan placement.
+        // Wait for workout discovery here so neither shifting nor routing interrupts a workout.
+        if (initialRouteUserIdRef.current !== requestUserId) await startupSessionLookup.current;
+        if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
         applyShiftOutcome(await dailyShift.run(requestUserId, getLocalDateString(), late => {
           applyShiftOutcome(late);
           // Home already opened with the stored dates, so it has to read the plan again if they moved.
           if (late.kind === 'shifted') setPlanEpoch(current => current + 1);
         }));
       };
-      const [coachState] = await Promise.all([readHasCoach(requestUserId), runShift()]);
-      if (activeUserIdRef.current !== requestUserId || decisionInputRequestRevision.current !== requestRevision) return;
-      setHasCoach(coachState === true);
-
-      const input = await decisionComposer.composeDailyDecisionInput(requestUserId);
+      const [coachState, shiftResult, composition] = await Promise.allSettled([
+        readHasCoach(requestUserId),
+        runShift(),
+        decisionComposer.composeDailyDecisionInput(requestUserId),
+      ]);
       if (
         activeUserIdRef.current !== requestUserId
         || decisionInputRequestRevision.current !== requestRevision
@@ -130,6 +132,14 @@ function App() {
         return;
       }
 
+      if (coachState.status === 'rejected') throw coachState.reason;
+      if (shiftResult.status === 'rejected') throw shiftResult.reason;
+      setHasCoach(coachState.value === true);
+      if (composition.status === 'rejected') throw composition.reason;
+
+      const input = composition.value;
+      const checkinComplete = hasCompletedSubjectiveCheckinForDecision(input);
+      completedCheckinDate.current = checkinComplete ? input.date : null;
       setDecisionInput(input);
 
       // The initial route is resolved before the dashboard is allowed to mount, avoiding a
@@ -140,7 +150,7 @@ function App() {
       const needsDailyRoute = lastRoutedDate.current !== input.date;
       const isSafeAutoRouteScreen = currentScreenRef.current === 'home' || currentScreenRef.current === 'checkin';
       const checkinRequired = !activeWorkoutRef.current && requiresCurrentCheckin(
-        input.date, hasCompletedSubjectiveCheckinForDecision(input), getLocalDateString(),
+        input.date, checkinComplete, getLocalDateString(),
       );
       const shouldPromptOnReopen = reopened && document.visibilityState === 'visible'
         && currentScreenRef.current === 'home' && checkinRequired;
@@ -238,6 +248,7 @@ function App() {
     decisionInputRequestRevision.current += 1;
     initialRouteUserIdRef.current = null;
     lastRoutedDate.current = null;
+    completedCheckinDate.current = null;
     setInitialRouteUserId(null);
     setDecisionInput(null);
     setCapabilityMaintenanceResolution(null);
@@ -246,6 +257,7 @@ function App() {
     // Clear synchronously on every identity change so a resolved session from a previous
     // account can never be shown, or acted on, under a newly signed-in userId.
     setLegacyStrengthSessionId(null);
+    startupSessionLookup.current = null;
     setActiveStructuredSession(null);
     setActiveStructuredIntent(null);
     // A session definition being authored (imported or manually built) belongs to the
@@ -319,7 +331,7 @@ function App() {
     };
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || activeWorkoutRef.current) return;
-      if (currentScreenRef.current === 'home') {
+      if (currentScreenRef.current === 'home' && completedCheckinDate.current !== getLocalDateString()) {
         void loadDecisionInput(true);
       } else {
         refreshIfCalendarDayChanged();

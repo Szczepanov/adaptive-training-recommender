@@ -128,11 +128,10 @@ See `account-scoped-ui-state.md` for the invariant and regression scenario.
 
 ### Initial and daily auto-route
 
-`App.tsx` `loadDecisionInput` first checks for a saved workout and resolves coach status and the
-automatic plan shift (see
-[Coaching and the automatic shift](#11-coaching-and-the-automatic-shift)). It then composes
-`decisionComposer.composeDailyDecisionInput(userId)` and chooses the first authenticated
-screen:
+`App.tsx` `loadDecisionInput` reads coach status and composes
+`decisionComposer.composeDailyDecisionInput(userId)` while checking for a saved workout.
+The automatic plan shift waits for the workout lookup, and the first authenticated screen waits
+for those results. See [Coaching and the automatic shift](#11-coaching-and-the-automatic-shift).
 
 * A workout in progress opens the requested route or Home with the existing Resume action.
 * A complete check-in for today opens the requested route or Home.
@@ -145,8 +144,9 @@ Until the first route for the current `uid` is known, `App` shows
 `Loading today's check-in status...`, preventing a transient Home render before the check-in
 gate is known.
 
-A return to a visible app on Home checks for an unfinished check-in again. A new calendar day
-is re-evaluated on Home or Check-in on window focus, visibility change, and a 60-second interval.
+A return to a visible app on Home checks again when today's check-in is missing, incomplete, or
+unknown. A new calendar day is re-evaluated on Home or Check-in on window focus, visibility
+change, and a 60-second interval.
 The app preserves active workouts and other screens when it returns to the foreground.
 
 `handleNavigate` updates the route, writes the safe screen query to browser history, and closes
@@ -684,7 +684,7 @@ version or a first plan has not started yet, **Edit next plan** opens that one a
 "Did you do…?" question and a paused plan. `CoachAccessSection` in Preferences lists who has access and what
 they changed, and removes access.
 
-**Automatic shift.** Runs in the athlete's app before the day is composed, once per day, in ledger mode, online
+**Automatic shift.** Runs in the athlete's app before Home displays the plan, once per day, in ledger mode, online
 and not during a session. Home opens with the stored dates after 5 seconds, and reloads if the shift finishes
 later. A session start and a shift exclude each other in their transactions. If the shift saved first, or a newer version
 of the plan now covers that day, the start is refused and Home says "Your plan just changed". Sessions on days that a newer

@@ -59,6 +59,23 @@ test('a new athlete accepts an invite, the coach sets everything up, and the ath
   await expect(checkin).toBeVisible({ timeout: 15_000 });
   await submitTypicalCheckin(page);
   await expect(page.getByRole('heading', { name: 'No plan yet' })).toBeVisible();
+  const recomposedOnReopen = await page.evaluate(async () => {
+    const moduleUrl = '/src/engine/composer.ts';
+    const { decisionComposer } = await import(moduleUrl) as typeof import('../../src/engine/composer');
+    const compose = decisionComposer.composeDailyDecisionInput;
+    let recomposed = false;
+    decisionComposer.composeDailyDecisionInput = (...args) => {
+      recomposed = true;
+      return compose.apply(decisionComposer, args);
+    };
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      return recomposed;
+    } finally {
+      decisionComposer.composeDailyDecisionInput = compose;
+    }
+  });
+  expect(recomposedOnReopen).toBe(false);
 
   await coachPage.getByRole('button', { name: 'Home', exact: true }).click();
   await openMoreDestination(coachPage, /My athletes/);
